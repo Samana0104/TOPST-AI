@@ -13,7 +13,7 @@
 - 코드 배포: D3-G 는 `git pull`. AI-G 는 git 이 없어서 `Window/run.bat deploy` 로 실행에 필요한 것만 tar/scp 전송한다.
   (`run.sh`, `boards/`, `samples/`, `models/`, `bin/`. 소스·Makefile·python 은 AI-G 에서 못 쓰므로 보내지 않는다)
   AI-G 실행 파일은 deploy 가 D3-G 에서 `make build-aig` 로 빌드해(**push 된 코드 기준**) 같이 보낸다. AI-G 에서는 `TOPST/run.sh` 로 실행.
-  deploy 는 AI-G 의 기존 `models/` 를 `models.prev/` 로 복사해 두고 덮어쓴다 (한 단계 이전 것만 남는다).
+  deploy 는 AI-G 의 기존 `models/` 를 `models.prev/<날짜-시간>/` 로 복사해 두고 덮어쓴다. 자동으로 지우지 않으니 디스크(여유 3.3 GB)는 직접 정리한다.
 - 모델 흐름: `run.bat train` → `export`(`export/model.onnx`) → `convert`(`export/npu/`) → `deploy`(AI-G `models/npu/`).
 - 사용자와의 설명 및 주석은 한국어를 기본으로 하고, 코드 식별자는 영어로 작성한다.
 

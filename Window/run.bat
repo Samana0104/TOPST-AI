@@ -7,7 +7,7 @@ rem   run.bat export [--weights runs\exp\weights\best.pt]   (default: latest bes
 rem   run.bat convert [--calib datasets\mydata\images\train]   export\model.onnx -> export\npu (AI-G NPU model)
 rem                                                   first run downloads the NPU toolkit + Python 3.8 (~1 GB)
 rem   run.bat deploy                                  run.sh + boards + model + binary -> AI-G (scp; AI-G has no git)
-rem                                                   old AI-G models\ is kept as models.prev\
+rem                                                   old AI-G models\ is kept as models.prev\<date-time>\ (never deleted)
 rem   set DRYRUN=1   -> deploy prints ssh/scp commands only
 rem   D3-G gets code with git pull, so deploy does not send code to D3-G.
 rem   AI-G has no compiler: deploy builds the AI-G binary on D3-G (same aarch64 / glibc) from PUSHED code.
@@ -268,8 +268,8 @@ echo === ai-g (%1)
 %RUN% scp %SSH_OPTS% "%PKG%" %BOARD_USER%@%1:/tmp/topst-deploy.tgz || exit /b 1
 rem also remove what older deploys sent (sources unusable on AI-G)
 set "OLD=%REMOTE_ROOT%/TOPST"
-%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/Makefile %OLD%/README.md %OLD%/cpp %OLD%/python && if [ -d %OLD%/models ]; then rm -rf %OLD%/models.prev && cp -a %OLD%/models %OLD%/models.prev; fi && mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %OLD%/models %OLD%/bin" || exit /b 1
-echo   files -^> ~/%REMOTE_ROOT%/TOPST  ^(run.sh, boards, samples^), old models -^> models.prev
+%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/Makefile %OLD%/README.md %OLD%/cpp %OLD%/python && if [ -d %OLD%/models ]; then mkdir -p %OLD%/models.prev && cp -a %OLD%/models %OLD%/models.prev/$(date +%%Y%%m%%d-%%H%%M%%S); fi && mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %OLD%/models %OLD%/bin" || exit /b 1
+echo   files -^> ~/%REMOTE_ROOT%/TOPST  ^(run.sh, boards, samples^), old models -^> models.prev/^<date-time^>
 rem -3: copy D3-G -> AI-G through this PC (the boards have no keys to each other)
 set "DIST=%BOARD_USER%@%D3G_HOST%:%REMOTE_ROOT%/TOPST/dist-aig"
 %RUN% scp %SSH_OPTS% -3 %DIST%/topst %DIST%/libonnxruntime.so.1 %BOARD_USER%@%1:%REMOTE_ROOT%/TOPST/bin/ || exit /b 1

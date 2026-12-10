@@ -2,7 +2,7 @@
   "board": "ai-g",
   "backend": "npu",
   "model": "models/npu",
-  "note": "Window/run.bat convert 가 만든 NPU 모델 폴더 (보드 내장 YOLOv8s 는 /usr/share/yolov8s_quantized, 이전 배포는 models.prev/npu). NPU 입력은 RGB HWC uint8 이라 NHWC, scale 1. 클래스 번호는 1 부터",
+  "note": "Window/run.bat convert 가 만든 NPU 모델 폴더 (보드 내장 YOLOv8s 는 /usr/share/yolov8s_quantized, 이전 배포는 models.prev/<날짜-시간>/npu). NPU 입력은 RGB HWC uint8 이라 NHWC, scale 1. 클래스 번호는 1 부터",
   "num_threads": 1,
 
   "input_width": 640,
