@@ -8,7 +8,7 @@ from config import Config
 
 def postprocess(outputs: list, cfg: Config):
     # TODO: 모델에 맞는 후처리 (예: YOLO 박스 디코딩 + NMS)
-    #       cpp/src/post.cpp 에도 같은 로직을 옮길 것
+    #       cpp/post/src/post.cpp 에도 같은 로직을 옮길 것
     return outputs
 
 

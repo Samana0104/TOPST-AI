@@ -22,16 +22,19 @@ if(NOT ONNXRUNTIME_INCLUDE_DIR OR NOT ONNXRUNTIME_LIB)
   message(FATAL_ERROR "onnxruntime 을 못 찾음: -DONNXRUNTIME_ROOT=<경로> 지정")
 endif()
 
-add_executable(topst
-  src/main.cpp
-  src/config.cpp
-  src/pre.cpp
-  src/post.cpp
-  src/backend/backend.cpp
-  src/backend/cpu_backend.cpp
-  src/backend/npu_backend.cpp
-)
-target_include_directories(topst PRIVATE src ${ONNXRUNTIME_INCLUDE_DIR})
+# 모듈 폴더마다 inc/(헤더) + src/(구현)
+set(TOPST_MODULES common config pre post backend)
+
+set(TOPST_SOURCES main.cpp)
+set(TOPST_INCLUDES)
+foreach(m ${TOPST_MODULES})
+  list(APPEND TOPST_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/${m}/inc)
+  file(GLOB m_src CONFIGURE_DEPENDS ${m}/src/*.cpp)
+  list(APPEND TOPST_SOURCES ${m_src})
+endforeach()
+
+add_executable(topst ${TOPST_SOURCES})
+target_include_directories(topst PRIVATE ${TOPST_INCLUDES} ${ONNXRUNTIME_INCLUDE_DIR})
 target_link_libraries(topst PRIVATE ${OpenCV_LIBS} ${ONNXRUNTIME_LIB})
 
 # 실행 시 libonnxruntime.so 를 찾도록 rpath 설정

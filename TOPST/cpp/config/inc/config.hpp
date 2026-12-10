@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <string>
 
-// boards/<board>.json. python/config.py 와 같은 키.
+// boards/<board>.json. python/config/config.py 와 같은 키.
 struct Config {
     std::string board;
     std::string backend;  // "cpu" | "npu"

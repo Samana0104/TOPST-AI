@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "backend/backend.hpp"
+#include "backend.hpp"
 
 namespace {
 

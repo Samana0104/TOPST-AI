@@ -5,7 +5,7 @@
 #include <opencv2/imgcodecs.hpp>
 #include <string>
 
-#include "backend/backend.hpp"
+#include "backend.hpp"
 #include "config.hpp"
 #include "post.hpp"
 #include "pre.hpp"

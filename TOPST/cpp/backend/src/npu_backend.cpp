@@ -1,7 +1,7 @@
 // AI-G: NPU 추론. SDK 확인 후 채울 것.
 #include <stdexcept>
 
-#include "backend/backend.hpp"
+#include "backend.hpp"
 
 namespace {
 

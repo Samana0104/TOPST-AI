@@ -1,9 +1,9 @@
-"""boards/<board>.json 을 읽는다. C++ 쪽(cpp/src/config.cpp)과 같은 키를 쓴다."""
+"""boards/<board>.json 을 읽는다. C++ 쪽(cpp/config/src/config.cpp)과 같은 키를 쓴다."""
 import json
 from dataclasses import dataclass
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]  # TOPST/
+ROOT = Path(__file__).resolve().parents[2]  # TOPST/
 
 
 @dataclass
