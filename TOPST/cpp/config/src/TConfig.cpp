@@ -1,9 +1,11 @@
-#include "config.h"
+#include "TConfig.h"
 
 #include <opencv2/core.hpp>
 #include <stdexcept>
 
-Config load_config(const std::filesystem::path& root, const std::string& board)
+namespace KTopst
+{
+TConfig LoadConfig(const std::filesystem::path& root, const std::string& board)
 {
     const std::filesystem::path path = root / "boards" / (board + ".json");
     cv::FileStorage fs(path.string(), cv::FileStorage::READ | cv::FileStorage::FORMAT_JSON);
@@ -12,17 +14,17 @@ Config load_config(const std::filesystem::path& root, const std::string& board)
         throw std::runtime_error("config 열기 실패: " + path.string());
     }
 
-    Config c;
+    TConfig c;
     c.board = static_cast<std::string>(fs["board"]);
     c.backend = static_cast<std::string>(fs["backend"]);
     c.model = root / static_cast<std::string>(fs["model"]);
     if (!fs["num_threads"].empty())
     {
-        c.num_threads = static_cast<int>(fs["num_threads"]);
+        c.numThreads = static_cast<int>(fs["num_threads"]);
     }
 
-    c.input_width = static_cast<int>(fs["input_width"]);
-    c.input_height = static_cast<int>(fs["input_height"]);
+    c.inputWidth = static_cast<int>(fs["input_width"]);
+    c.inputHeight = static_cast<int>(fs["input_height"]);
     if (!fs["layout"].empty())
     {
         c.layout = static_cast<std::string>(fs["layout"]);
@@ -37,7 +39,7 @@ Config load_config(const std::filesystem::path& root, const std::string& board)
     }
     if (!fs["pad_value"].empty())
     {
-        c.pad_value = static_cast<int>(fs["pad_value"]);
+        c.padValue = static_cast<int>(fs["pad_value"]);
     }
     if (!fs["scale"].empty())
     {
@@ -57,3 +59,4 @@ Config load_config(const std::filesystem::path& root, const std::string& board)
     }
     return c;
 }
+} // namespace KTopst

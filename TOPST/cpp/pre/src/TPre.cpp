@@ -1,33 +1,34 @@
-#include "pre.h"
+#include "TPre.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <opencv2/imgproc.hpp>
 
-namespace {
-
-constexpr int CHANNELS = 3;
-
-}  // namespace
-
-Tensor preprocess(const cv::Mat& bgr, const Config& cfg)
+namespace KTopst
 {
-    const int width = cfg.input_width;
-    const int height = cfg.input_height;
+namespace
+{
+constexpr int CHANNELS = 3;
+}
+
+TTensor Preprocess(const cv::Mat& bgr, const TConfig& cfg)
+{
+    const int width = cfg.inputWidth;
+    const int height = cfg.inputHeight;
     cv::Mat img;
 
     if (cfg.letterbox)
     {
         const double r = std::min(static_cast<double>(width) / bgr.cols, static_cast<double>(height) / bgr.rows);
         // +0.5 후 버림: python/pre/pre.py 의 int(x + 0.5) 와 같은 반올림
-        const int new_w = static_cast<int>(bgr.cols * r + 0.5);
-        const int new_h = static_cast<int>(bgr.rows * r + 0.5);
+        const int newW = static_cast<int>(bgr.cols * r + 0.5);
+        const int newH = static_cast<int>(bgr.rows * r + 0.5);
         cv::Mat resized;
-        cv::resize(bgr, resized, cv::Size(new_w, new_h), 0, 0, cv::INTER_LINEAR);
-        const int left = (width - new_w) / 2;
-        const int top = (height - new_h) / 2;
-        cv::copyMakeBorder(resized, img, top, height - new_h - top, left, width - new_w - left,
-                           cv::BORDER_CONSTANT, cv::Scalar::all(cfg.pad_value));
+        cv::resize(bgr, resized, cv::Size(newW, newH), 0, 0, cv::INTER_LINEAR);
+        const int left = (width - newW) / 2;
+        const int top = (height - newH) / 2;
+        cv::copyMakeBorder(resized, img, top, height - newH - top, left, width - newW - left,
+                           cv::BORDER_CONSTANT, cv::Scalar::all(cfg.padValue));
     }
     else
     {
@@ -41,7 +42,7 @@ Tensor preprocess(const cv::Mat& bgr, const Config& cfg)
 
     const bool nchw = cfg.layout == "NCHW";
     const size_t plane = static_cast<size_t>(width) * height;
-    Tensor t;
+    TTensor t;
     t.data.resize(plane * CHANNELS);
     t.shape = nchw ? std::vector<int64_t>{1, CHANNELS, height, width}
                    : std::vector<int64_t>{1, height, width, CHANNELS};
@@ -62,3 +63,4 @@ Tensor preprocess(const cv::Mat& bgr, const Config& cfg)
     }
     return t;
 }
+} // namespace KTopst

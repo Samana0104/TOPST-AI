@@ -58,7 +58,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `D3G/` | 서버: MQTT 로 프레임 수신, 웹 제공(`/`, `/stream`, `/frame.jpg`), 추론 결과 저장(`/results`). FastAPI + SQLite, `make deps` / `make run` | 자유 |
 | `D3G/data/` | SQLite DB | 커밋하지 않는다 |
 
-- C++ 모듈은 폴더 안에 `inc/`(헤더)와 `src/`(구현)를 둔다. (`cpp/pre/inc/pre.h`, `cpp/pre/src/pre.cpp`) `main.cpp` 는 `cpp/` 최상위.
+- C++ 모듈은 폴더 안에 `inc/`(헤더)와 `src/`(구현)를 둔다. (`cpp/pre/inc/TPre.h`, `cpp/pre/src/TPre.cpp`) `main.cpp` 는 `cpp/` 최상위.
   새 모듈은 폴더를 만들고 `cpp/CMakeLists.txt` 의 `TOPST_MODULES` 에 추가한다. 등록된 모듈의 `src/*.cpp` 는 자동 포함된다.
 - 모든 모듈의 `inc/` 가 한 include 경로를 공유하므로 헤더 파일 이름은 모듈끼리 겹치지 않게 짓는다.
 
@@ -92,17 +92,19 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 `TOPST/cpp/` 에 적용한다. **C++17 을 유지한다.** (`CMakeLists.txt` 의 `CMAKE_CXX_STANDARD 17`)
 C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[[likely]]`, 지정 초기화 등)은 쓰지 않는다.
 
-### 이름 규칙 (현재 코드 방식)
+### 이름 규칙
 | 대상 | 규칙 | 예시 |
 | --- | --- | --- |
-| 클래스·구조체 | PascalCase | `Config`, `Tensor`, `CpuBackend` |
-| 함수 | snake_case | `load_config()`, `preprocess()`, `create_backend()` |
-| 변수·매개변수·공개 멤버 | snake_case | `input_width`, `pad_value` |
-| 비공개 멤버 변수 | snake_case + `_` 접미사 | `session_`, `in_names_` |
+| 네임스페이스 | `KTopst` 하나로 통합 (`main()` 만 밖) | `namespace KTopst { ... }` |
+| 클래스·구조체 | `T` + PascalCase | `TConfig`, `TTensor`, `TCpuBackend` |
+| 함수·멤버 함수 | PascalCase | `LoadConfig()`, `Preprocess()`, `Run()` |
+| 변수·매개변수·멤버 변수 | camelCase (접미사 없음) | `inputWidth`, `padValue`, `session` |
 | 상수 | 대문자 + SNAKE_CASE | `DEFAULT_THREADS` |
-| 파일 | 소문자 snake_case, 모듈 이름과 맞춤 | `pre.h` / `pre.cpp`, `cpu_backend.cpp` |
+| 파일 | `T` + PascalCase, 클래스명과 맞춤 (클래스가 없으면 모듈 이름) | `TCpuBackend.cpp`, `TPre.h` / `TPre.cpp` |
 
-- 구현 전용 클래스·함수는 `.cpp` 안의 익명 네임스페이스에 둔다. (`cpu_backend.cpp` 의 `CpuBackend`)
+- 구현 전용 클래스·함수는 `.cpp` 안의 `KTopst` 속 익명 네임스페이스에 둔다. (`TCpuBackend.cpp` 의 `TCpuBackend`)
+- 외부 C 헤더(`npu_api.h`)는 `extern "C"` 로 감싸 네임스페이스 밖에서 include 한다.
+- json 키와 Python 쪽 이름은 snake_case 그대로다. (`input_width` ↔ C++ `inputWidth`)
 
 ### 하지 말아야 할 것
 - `new` / `delete` 로 직접 할당하지 않는다. `std::make_unique` / `std::make_shared` 를 쓴다.
@@ -129,7 +131,7 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 ## Python / C++ 결과 일치
 `TOPST/python` 과 `TOPST/cpp` 는 같은 입력에 같은 결과를 내야 한다. (`make compare`, 현재 비트 단위 일치)
 
-- 전처리를 바꾸면 `python/pre/pre.py` 와 `cpp/pre/src/pre.cpp` 를 **같이** 바꾼다. 반올림 방식까지 맞춘다.
+- 전처리를 바꾸면 `python/pre/pre.py` 와 `cpp/pre/src/TPre.cpp` 를 **같이** 바꾼다. 반올림 방식까지 맞춘다.
 - 보드 Python 은 pip OpenCV 를 쓰지 않는다. C++ 와 같은 시스템 OpenCV(apt `python3-opencv`)를 써야 리사이즈 결과가 같다.
   그래서 venv 는 `--system-site-packages`, numpy 는 `<2` (시스템 cv2 가 numpy 1.x 빌드).
 - onnxruntime 버전은 `TOPST/Makefile` 의 `ORT_VERSION` 한 곳에서 Python·C++ 를 같이 정한다.

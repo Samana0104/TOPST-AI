@@ -10,29 +10,28 @@
 #include <utility>
 #include <vector>
 
-#include "backend.h"
-#include "config.h"
-#include "post.h"
-#include "pre.h"
+#include "TBackend.h"
+#include "TConfig.h"
+#include "TPost.h"
+#include "TPre.h"
 
-namespace {
-
+namespace
+{
 constexpr int EXIT_USAGE = 2;
 
-int usage()
+int Usage()
 {
     std::cerr << "usage: topst --board <name> --image <path> [--dump] [--root <TOPST dir>]\n";
     return EXIT_USAGE;
 }
-
-}  // namespace
+} // namespace
 
 int main(int argc, char** argv)
 {
     std::string board;
     std::string image;
     std::filesystem::path root = ".";
-    bool do_dump = false;
+    bool doDump = false;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -51,48 +50,48 @@ int main(int argc, char** argv)
         }
         else if (a == "--dump")
         {
-            do_dump = true;
+            doDump = true;
         }
         else
         {
-            return usage();
+            return Usage();
         }
     }
     if (board.empty() || image.empty())
     {
-        return usage();
+        return Usage();
     }
 
     try
     {
-        const Config cfg = load_config(root, board);
+        const KTopst::TConfig cfg = KTopst::LoadConfig(root, board);
         const cv::Mat img = cv::imread(image);
         if (img.empty())
         {
             throw std::runtime_error("이미지를 열 수 없음: " + image);
         }
 
-        const std::unique_ptr<Backend> backend = create_backend(cfg);
-        const Tensor x = preprocess(img, cfg);
+        const std::unique_ptr<KTopst::TBackend> backend = KTopst::CreateBackend(cfg);
+        const KTopst::TTensor x = KTopst::Preprocess(img, cfg);
 
         const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
-        const std::vector<Tensor> outputs = backend->run(x);
+        const std::vector<KTopst::TTensor> outputs = backend->Run(x);
         const double ms =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 
         std::cout << "[" << cfg.board << "/" << cfg.backend << "] infer=" << ms << " ms\n";
 
-        if (do_dump)
+        if (doDump)
         {
-            std::vector<std::pair<std::string, const Tensor*>> tensors{{"input", &x}};
+            std::vector<std::pair<std::string, const KTopst::TTensor*>> tensors{{"input", &x}};
             for (size_t i = 0; i < outputs.size(); ++i)
             {
                 tensors.emplace_back("out" + std::to_string(i), &outputs[i]);
             }
-            dump(tensors, root / "outputs", std::filesystem::path(image).stem().string(), "cpp");
+            KTopst::Dump(tensors, root / "outputs", std::filesystem::path(image).stem().string(), "cpp");
         }
 
-        postprocess(outputs, cfg);
+        KTopst::Postprocess(outputs, cfg);
     }
     catch (const std::exception& e)
     {

@@ -1,4 +1,4 @@
-"""전처리. cpp/pre/src/pre.cpp 와 계산 순서/반올림이 똑같아야 결과가 일치한다."""
+"""전처리. cpp/pre/src/TPre.cpp 와 계산 순서/반올림이 똑같아야 결과가 일치한다."""
 import cv2
 import numpy as np
 

@@ -1,4 +1,4 @@
-"""AI-G: NPU 추론은 C++(cpp/backend/src/npu_backend.cpp) 로만 한다.
+"""AI-G: NPU 추론은 C++(cpp/backend/src/TNpuBackend.cpp) 로만 한다.
 
 AI-G 에는 Python 이 없고 NPU 라이브러리(libtcndnpu)에 Python 바인딩도 없다.
 Python 확인은 같은 onnx 모델로 backend=cpu 로 한다.

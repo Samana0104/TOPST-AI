@@ -8,7 +8,7 @@ from config import Config
 
 def postprocess(outputs: list[np.ndarray], cfg: Config) -> list[np.ndarray]:
     # TODO: 모델에 맞는 후처리 (예: YOLO 박스 디코딩 + NMS)
-    #       cpp/post/src/post.cpp 에도 같은 로직을 옮길 것
+    #       cpp/post/src/TPost.cpp 에도 같은 로직을 옮길 것
     return outputs
 
 

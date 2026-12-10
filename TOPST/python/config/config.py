@@ -1,4 +1,4 @@
-"""boards/<board>.json 을 읽는다. C++ 쪽(cpp/config/src/config.cpp)과 같은 키를 쓴다."""
+"""boards/<board>.json 을 읽는다. C++ 쪽(cpp/config/src/TConfig.cpp)과 같은 키를 쓴다."""
 import json
 from dataclasses import dataclass
 from pathlib import Path

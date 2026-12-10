@@ -2,8 +2,11 @@
 #include <cstdint>
 #include <vector>
 
-struct Tensor
+namespace KTopst
+{
+struct TTensor
 {
     std::vector<float> data;
     std::vector<int64_t> shape;
 };
+} // namespace KTopst
