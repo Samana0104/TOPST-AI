@@ -9,7 +9,7 @@ import cv2
 import paho.mqtt.client as mqtt
 
 D3G_BROKER = "10.10.16.136"
-FRAME_TOPIC = "topst/camera/frame"   # D3G/server/app.py 의 FRAME_TOPIC 과 같아야 한다
+FRAME_TOPIC = "topst/camera/frame"   # D3G/server/app.py, TOPST/cpp/main.cpp 의 FRAME_TOPIC 과 같아야 한다
 REPORT_INTERVAL_S = 5.0
 MAX_READ_FAILS = 30                  # 연속으로 이만큼 못 읽으면 카메라가 빠진 것으로 보고 종료
 READ_RETRY_S = 0.1                   # 읽기 실패 후 다시 읽기까지 대기

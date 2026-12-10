@@ -2,6 +2,7 @@
 // 모델은 NPU 변환 결과 폴더: net.so, npu_cmd.bin, quantized_network.bin
 // 입력: RGB HWC uint8 (board json 을 NHWC, scale 1 로 두면 pre 결과가 0~255 정수 float 이다)
 // 출력: net.so 안의 후처리(NMS 포함) 결과. TTensor {N, 6} = x_min, y_min, x_max, y_max, score, class
+//       class 는 학습 데이터(data.yaml)와 같은 0 부터 번호로 바꿔 둔다
 //       좌표는 네트워크 입력(letterbox 된 이미지) 픽셀 기준
 #include <algorithm>
 #include <cmath>
@@ -29,6 +30,7 @@ constexpr int RUN_TIMEOUT_MS = 1000;
 constexpr int RGB24_WIDTH_ALIGN = 16; // RGB24 입력은 가로가 16 의 배수여야 한다 (tc-nn-app 기준)
 constexpr int CHANNELS = 3;
 constexpr int DETECTION_FIELDS = 6;
+constexpr int NPU_CLASS_BASE = 1; // net.so 후처리의 클래스 번호는 1 부터 시작한다
 
 struct TNpuCloser
 {
@@ -132,7 +134,7 @@ public:
         for (int i = 0; i < count; ++i)
         {
             const enlight_obj_t& o = objs.obj[i];
-            det.data.insert(det.data.end(), {o.x_min, o.y_min, o.x_max, o.y_max, o.score, static_cast<float>(o.cls)});
+            det.data.insert(det.data.end(), {o.x_min, o.y_min, o.x_max, o.y_max, o.score, static_cast<float>(o.cls - NPU_CLASS_BASE)});
         }
         return {det};
     }

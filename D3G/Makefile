@@ -1,4 +1,4 @@
-# D3-G 서버: Raspberry Pi 카메라 영상(MQTT) 수신 → AI-G 추론 요청 → 웹 제공
+# D3-G 서버: Raspberry Pi 카메라 영상 + AI-G 추론 결과(MQTT) 수신 → 웹 제공
 #   make deps      처음 한 번: mosquitto(MQTT 브로커) 설치 + 같은 망에서 접속 허용 (sudo)
 #   make install   가상환경(.venv) 생성 + 라이브러리 설치
 #   make run       서버 실행 (필요하면 install 먼저 자동 실행)

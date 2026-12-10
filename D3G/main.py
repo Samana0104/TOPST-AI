@@ -1,6 +1,7 @@
 """D3-G 서버 실행. 보통은 `make run` 으로 실행.
     python main.py --host 0.0.0.0 --port 8000 [--reload]
-MQTT 설정은 환경변수: MQTT_HOST (기본 127.0.0.1), MQTT_PORT (1883), FRAME_TOPIC (topst/camera/frame)
+MQTT 설정은 환경변수: MQTT_HOST (기본 127.0.0.1), MQTT_PORT (1883), FRAME_TOPIC (topst/camera/frame),
+RESULT_TOPIC (topst/+/result)
 """
 import argparse
 

@@ -11,6 +11,30 @@ namespace
 constexpr int CHANNELS = 3;
 }
 
+TLetterbox ComputeLetterbox(const int cols, const int rows, const TConfig& cfg)
+{
+    const int width = cfg.inputWidth;
+    const int height = cfg.inputHeight;
+    TLetterbox lb;
+    if (!cfg.letterbox)
+    {
+        lb.ratioX = static_cast<double>(width) / cols;
+        lb.ratioY = static_cast<double>(height) / rows;
+        lb.newWidth = width;
+        lb.newHeight = height;
+        return lb;
+    }
+    const double r = std::min(static_cast<double>(width) / cols, static_cast<double>(height) / rows);
+    lb.ratioX = r;
+    lb.ratioY = r;
+    // +0.5 후 버림: python/pre/pre.py 의 int(x + 0.5) 와 같은 반올림
+    lb.newWidth = static_cast<int>(cols * r + 0.5);
+    lb.newHeight = static_cast<int>(rows * r + 0.5);
+    lb.left = (width - lb.newWidth) / 2;
+    lb.top = (height - lb.newHeight) / 2;
+    return lb;
+}
+
 TTensor Preprocess(const cv::Mat& bgr, const TConfig& cfg)
 {
     const int width = cfg.inputWidth;
@@ -19,15 +43,10 @@ TTensor Preprocess(const cv::Mat& bgr, const TConfig& cfg)
 
     if (cfg.letterbox)
     {
-        const double r = std::min(static_cast<double>(width) / bgr.cols, static_cast<double>(height) / bgr.rows);
-        // +0.5 후 버림: python/pre/pre.py 의 int(x + 0.5) 와 같은 반올림
-        const int newW = static_cast<int>(bgr.cols * r + 0.5);
-        const int newH = static_cast<int>(bgr.rows * r + 0.5);
+        const TLetterbox lb = ComputeLetterbox(bgr.cols, bgr.rows, cfg);
         cv::Mat resized;
-        cv::resize(bgr, resized, cv::Size(newW, newH), 0, 0, cv::INTER_LINEAR);
-        const int left = (width - newW) / 2;
-        const int top = (height - newH) / 2;
-        cv::copyMakeBorder(resized, img, top, height - newH - top, left, width - newW - left,
+        cv::resize(bgr, resized, cv::Size(lb.newWidth, lb.newHeight), 0, 0, cv::INTER_LINEAR);
+        cv::copyMakeBorder(resized, img, lb.top, height - lb.newHeight - lb.top, lb.left, width - lb.newWidth - lb.left,
                            cv::BORDER_CONSTANT, cv::Scalar::all(cfg.padValue));
     }
     else

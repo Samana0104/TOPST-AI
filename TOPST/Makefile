@@ -89,10 +89,25 @@ $(NPU_SRC):
 	mkdir -p third_party
 	curl -fL $(NPU_URL) | tar -xz -C third_party libtc-ndnpu-$(NPU_REV)/lib/include
 
-build-aig: $(ORT_DIR) $(AIG_CV_SRC) $(NPU_SRC)
+# MQTT 클라이언트 (AI-G 에 없어서 정적 라이브러리로 넣는다). TLS·브로커·도구는 빼고 클라이언트 라이브러리만
+MOSQ_VERSION := 2.0.18
+MOSQ_SRC     := third_party/mosquitto-$(MOSQ_VERSION)
+MOSQ_URL     := https://mosquitto.org/files/source/mosquitto-$(MOSQ_VERSION).tar.gz
+MOSQ_LIB     := $(MOSQ_SRC)/build/lib/libmosquitto_static.a
+
+$(MOSQ_LIB):
+	mkdir -p third_party
+	test -d $(MOSQ_SRC) || curl -fL $(MOSQ_URL) | tar -xz -C third_party
+	cmake -S $(MOSQ_SRC) -B $(MOSQ_SRC)/build -DCMAKE_BUILD_TYPE=Release -DWITH_STATIC_LIBRARIES=ON -DWITH_PIC=ON \
+		-DWITH_TLS=OFF -DWITH_CJSON=OFF -DWITH_SOCKS=OFF -DWITH_CLIENTS=OFF -DWITH_BROKER=OFF -DWITH_APPS=OFF \
+		-DWITH_PLUGINS=OFF -DDOCUMENTATION=OFF
+	cmake --build $(MOSQ_SRC)/build --target libmosquitto_static -j$$(nproc)
+
+build-aig: $(ORT_DIR) $(AIG_CV_SRC) $(NPU_SRC) $(MOSQ_LIB)
 	@test -f $(AIG_LIBS)/libtcndnpu.so.1 || { echo "$(AIG_LIBS) 없음: PC 에서 run.bat deploy 로 실행"; exit 1; }
 	cmake -S cpp -B $(AIG_BUILD) -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=$(abspath $(ORT_DIR)) -DAIG_LIB_DIR=$(abspath $(AIG_LIBS)) -DAIG_OPENCV_SRC=$(abspath $(AIG_CV_SRC)) \
-		-DTOPST_WITH_NPU=ON -DNPU_INCLUDE_DIR=$(abspath $(NPU_SRC))/lib/include
+		-DTOPST_WITH_NPU=ON -DNPU_INCLUDE_DIR=$(abspath $(NPU_SRC))/lib/include \
+		-DTOPST_WITH_MQTT=ON -DMOSQUITTO_ROOT=$(abspath $(MOSQ_SRC))
 	cmake --build $(AIG_BUILD) -j$$(nproc)
 	rm -rf $(AIG_DIST)
 	mkdir -p $(AIG_DIST)

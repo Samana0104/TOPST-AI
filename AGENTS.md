@@ -4,12 +4,15 @@
 - 학습 PC(Windows)에서 YOLO 모델을 학습해 onnx 로 변환하고, AI-G 의 NPU 로 추론하는 프로젝트다.
 - 실행 구성:
   ```
-  Raspberry Pi (USB 웹캠) ──MQTT──▶ D3-G (서버) ──연산 요청──▶ AI-G (NPU 추론)
-                                          ◀────── 결과 ──────
-                                          └──▶ 웹서버로 영상·결과 제공
+  Raspberry Pi (USB 웹캠) ──topst/camera/frame──▶ D3-G 브로커(mosquitto) ──▶ AI-G (NPU 추론, ./run.sh mqtt)
+                                                     │  ◀──topst/ai-g/result──┘
+                                                     └──▶ D3-G 서버: 웹으로 영상·검출 박스 제공, 결과 DB 저장
   ```
-- 영상 전송: Pi 가 JPEG 프레임을 MQTT 토픽 `topst/camera/frame` 으로 publish, D3-G 의 mosquitto 브로커를 거쳐 D3-G 서버가 subscribe.
-  토픽 이름은 `Raspberry/main.py` 와 `D3G/server/app.py` 의 `FRAME_TOPIC` 이 같아야 한다.
+- 모든 연결은 D3-G 의 mosquitto 브로커(1883)를 거친다. Pi 는 JPEG 프레임을 publish, AI-G 와 D3-G 서버가 각각 subscribe.
+  AI-G 는 결과를 JSON 으로 `topst/<board>/result` 에 publish (`width`, `height`, `infer_ms`, `detections[{cls, score, box}]`,
+  박스는 원본 프레임 픽셀 기준, cls 는 0 부터). D3-G 서버는 `topst/+/result` 를 구독한다.
+  토픽 이름은 `Raspberry/main.py`, `D3G/server/app.py`, `TOPST/cpp/main.cpp` 가 같아야 한다.
+- AI-G 의 MQTT 는 libmosquitto 를 `make build-aig` 가 정적 라이브러리로 빌드해 실행 파일에 넣는다 (AI-G 에 설치 없음).
 - 코드 배포: D3-G 는 `git pull`. AI-G 는 git 이 없어서 `Window/run.bat deploy` 로 실행에 필요한 것만 tar/scp 전송한다.
   (`run.sh`, `boards/`, `samples/`, `models/`, `bin/`. 소스·Makefile·python 은 AI-G 에서 못 쓰므로 보내지 않는다)
   AI-G 실행 파일은 deploy 가 D3-G 에서 `make build-aig` 로 빌드해(**push 된 코드 기준**) 같이 보낸다. AI-G 에서는 `TOPST/run.sh` 로 실행.
@@ -51,11 +54,11 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `TOPST/python/` | 보드 추론 — 빠른 확인용 (`main.py`, `compare.py`, `config/`, `pre/`, `post/`, `backend/`) | 자유 |
 | `TOPST/cpp/` | 보드 추론 — 배포용 (`main.cpp`, 모듈마다 `inc/` + `src/`) | 자유 |
 | `TOPST/Makefile` | D3-G 용: `install` / `run` / `build` / `run-cpp` / `compare` / `build-aig`(AI-G 용 빌드) | 자유 |
-| `TOPST/run.sh` | AI-G 용 실행 (`./run.sh [board] [image]`). make 가 없어서 대신 쓴다 | 자유 |
+| `TOPST/run.sh` | AI-G 용 실행 (`./run.sh [board] [image]`, 상주는 `./run.sh mqtt`). make 가 없어서 대신 쓴다 | 자유 |
 | `TOPST/bin/`, `dist-aig/`, `cpp/build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
 | `TOPST/models/`, `outputs/`, `cpp/build/`, `.venv/`, `third_party/` | 받은 모델, 비교 덤프, 빌드 산출물, 가상환경, onnxruntime | 커밋하지 않는다 |
 | `Raspberry/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, `make run`) | 자유 |
-| `D3G/` | 서버: MQTT 로 프레임 수신, 웹 제공(`/`, `/stream`, `/frame.jpg`), 추론 결과 저장(`/results`). FastAPI + SQLite, `make deps` / `make run` | 자유 |
+| `D3G/` | 서버: MQTT 로 프레임·추론 결과 수신, 웹 제공(`/` 영상+박스, `/stream`, `/frame.jpg`), 결과 저장·조회(`/results`, `/results/latest`). FastAPI + SQLite, `make deps` / `make run` | 자유 |
 | `D3G/data/` | SQLite DB | 커밋하지 않는다 |
 
 - C++ 모듈은 폴더 안에 `inc/`(헤더)와 `src/`(구현)를 둔다. (`cpp/pre/inc/TPre.h`, `cpp/pre/src/TPre.cpp`) `main.cpp` 는 `cpp/` 최상위.
@@ -158,7 +161,7 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 - `TOPST/cpp`: PC 에서는 빌드할 수 없다. push 후 D3-G 에서 `git pull` → `make build` 로 확인한다. 새 경고를 남기지 않는다.
 - 전처리·백엔드를 바꾸면 D3-G 에서 `make compare` 가 통과하는지 확인한다.
 - `Window/run.bat`: 보드 전송은 `set DRYRUN=1` 로 먼저 명령만 확인한다. 이 PC 는 현재 폴더 실행이 막혀 있어 `.\run.bat` 이나 전체 경로로 실행한다.
-- `D3G/`: 서버 API 는 `TestClient` 나 `curl` 로 `/health`, `/frame.jpg`, `/results`(정상·잘못된 본문)를 확인한다.
+- `D3G/`: 서버 API 는 `TestClient` 나 `curl` 로 `/health`, `/frame.jpg`, `/results`(정상·잘못된 본문), `/results/latest` 를 확인한다.
   브로커 없이도 서버는 떠야 한다 (`/health` 의 `mqtt_connected` 로 연결 상태 확인).
 - `Raspberry/`: 웹캠이 없으면 `--camera <영상 파일>` 로 흐름을 확인한다. MQTT 전체 경로는 D3-G 브로커로 확인한다.
 - AI-G NPU, 실제 학습(GPU), 하드웨어 연동처럼 직접 확인할 수 없는 동작은 보고에 명시한다.
