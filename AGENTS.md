@@ -39,33 +39,24 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
   새 모듈은 폴더를 만들고 `cpp/CMakeLists.txt` 의 `TOPST_MODULES` 에 추가한다. 등록된 모듈의 `src/*.cpp` 는 자동 포함된다.
 - 모든 모듈의 `inc/` 가 한 include 경로를 공유하므로 헤더 파일 이름은 모듈끼리 겹치지 않게 짓는다.
 
-> 기존 코드는 아래 팀 이름 규칙(`K` 접두사, PascalCase 파일·폴더, C++ 이름 규칙)으로 아직 바꾸지 않았다.
-> 새로 작성하거나 수정하는 코드에 적용하고, 전체 이름 변경은 사용자가 요청할 때 한 번에 한다.
-
-## 코딩 컨벤션 — 팀 Python 규칙
+## 코딩 컨벤션 — Python
 `Window/`, `TOPST/python/`, `Raspberry/` 의 Python 코드에 적용한다.
 
-### 이름 규칙
+### 이름 규칙 (PEP 8, 현재 코드 방식)
 | 대상 | 규칙 | 예시 |
 | --- | --- | --- |
-| 클래스 | `K` + PascalCase | `KCpuBackend`, `KConfig` |
+| 클래스 | PascalCase | `CpuBackend`, `Config`, `ResultIn` |
 | 함수·메서드 | snake_case | `load_config()`, `preprocess()` |
-| 이벤트 함수 | 함수 규칙 + `on_` 접두사 | `on_result()`, `on_signal_lost()` |
 | 변수·매개변수 | snake_case | `input_width`, `pad_value` |
-| 상수 | 대문자 + SNAKE_CASE | `MAX_RESULTS`, `DEFAULT_PORT` |
-| 패키지 디렉터리 | PascalCase | `Backend/`, `Pre/` |
-| 모듈 파일 | `K` + PascalCase, 대표 클래스 이름과 일치 | `Backend/KCpuBackend.py` → `KCpuBackend` (`__init__.py`, 진입 스크립트는 예외) |
+| 상수 | 대문자 + SNAKE_CASE | `ROOT`, `EXPORT_DIR`, `DB_PATH` |
+| 패키지 디렉터리·모듈 파일 | 소문자 (snake_case) | `pre/pre.py`, `backend/cpu.py` |
 
 - 리눅스는 대소문자를 구분하므로 import 경로도 폴더·파일 이름과 정확히 맞춘다.
-- 라이브러리가 이름을 정해둔 재정의 메서드나 프레임워크 규약(`do_GET`, FastAPI 경로 함수 등)은 그대로 쓴다.
 
 ### 하면 좋은 것
-- 매개변수와 반환값에 타입을 지정한다. `mypy --strict` 를 통과하는 수준을 목표로 한다.
+- 매개변수와 반환값에 타입을 지정한다.
 - 모듈화할 때는 디렉터리를 만들고 `__init__.py` 를 둔다.
-- 데이터 묶음은 `@dataclass(frozen=True)` 로 만든다.
-- 문자열 조립은 f-string 을 쓴다. 단, 로그 메시지는 printf 형식 인자로 넘긴다. (`KLOG_INFO("infer %.1f ms", ms)`)
-- 로그 함수 이름은 STM·ESP·C++ 프로젝트와 맞춘 `KLOG_DEBUG` / `KLOG_INFO` / `KLOG_WARN` / `KLOG_ERROR` 다.
-  아직 로거가 없다. 로그가 필요해지면 `Utils/KLogger.py` 로 추가하고 그 뒤로는 `print()` / `logging` 을 직접 쓰지 않는다.
+- 문자열 조립은 f-string 을 쓴다.
 - 의미가 드러나지 않는 숫자는 이름 있는 상수로 만든다. 인덱스처럼 바로 보이는 숫자는 그대로 둔다.
 
 ### Python 버전 — 가장 낮은 실행 위치에 맞춘다
@@ -74,20 +65,21 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
   `asyncio.TaskGroup`, `datetime.UTC`, 3.12+ 의 `type X = ...` 와 새 제네릭 문법, f-string 안의 같은 따옴표 중첩.
   (`match` 문, `X | None` 표기는 3.10 에서 된다)
 
-## 코딩 컨벤션 — 팀 C++ 규칙
+## 코딩 컨벤션 — C++
 `TOPST/cpp/` 에 적용한다. **C++17 을 유지한다.** (`CMakeLists.txt` 의 `CMAKE_CXX_STANDARD 17`)
 C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[[likely]]`, 지정 초기화 등)은 쓰지 않는다.
 
-### 이름 규칙
+### 이름 규칙 (현재 코드 방식)
 | 대상 | 규칙 | 예시 |
 | --- | --- | --- |
-| 네임스페이스 | `KTopst` 하나로 통합 | `namespace KTopst { ... }` |
-| 변수·매개변수·멤버 변수 | camelCase | `inputWidth`, `padValue` |
-| 함수·멤버 함수 | PascalCase | `Preprocess()`, `LoadConfig()` |
-| 이벤트 함수 | 함수 규칙 + `On` 접두사 | `OnResult()`, `OnSignalLost()` |
-| 클래스·구조체 | `K` + PascalCase | `KConfig`, `KCpuBackend` |
+| 클래스·구조체 | PascalCase | `Config`, `Tensor`, `CpuBackend` |
+| 함수 | snake_case | `load_config()`, `preprocess()`, `create_backend()` |
+| 변수·매개변수·공개 멤버 | snake_case | `input_width`, `pad_value` |
+| 비공개 멤버 변수 | snake_case + `_` 접미사 | `session_`, `in_names_` |
 | 상수 | 대문자 + SNAKE_CASE | `DEFAULT_THREADS` |
-| 모듈 파일 | 클래스명과 일치하는 `.h` / `.cpp` 짝 | `KCpuBackend.h`, `KCpuBackend.cpp` |
+| 파일 | 소문자 snake_case, 모듈 이름과 맞춤 | `pre.h` / `pre.cpp`, `cpu_backend.cpp` |
+
+- 구현 전용 클래스·함수는 `.cpp` 안의 익명 네임스페이스에 둔다. (`cpu_backend.cpp` 의 `CpuBackend`)
 
 ### 하지 말아야 할 것
 - `new` / `delete` 로 직접 할당하지 않는다. `std::make_unique` / `std::make_shared` 를 쓴다.
