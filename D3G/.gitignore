@@ -1,0 +1,6 @@
+# ===== D3G: 서버 =====
+
+# SQLite DB
+data/
+*.db
+*.sqlite3

@@ -1,28 +1,23 @@
-# Raspberry 서버
+# Raspberry Pi 카메라: USB 웹캠 → JPEG → MQTT → D3-G
 #   make install   가상환경(.venv) 생성 + 라이브러리 설치
-#   make run       서버 실행 (필요하면 install 먼저 자동 실행)
-#   make dev       코드 수정 시 자동 재시작
+#   make run       카메라 전송 시작 (필요하면 install 먼저 자동 실행)
 #   make clean     가상환경/캐시 삭제
 #
-# 옵션: make run PORT=9000 HOST=127.0.0.1
+# 옵션: make run BROKER=10.10.16.136 CAMERA=0 FPS=10
 
 PYTHON ?= python3
 VENV   := .venv
-HOST   ?= 0.0.0.0
-PORT   ?= 8000
+BIN    := $(VENV)/bin
+STAMP  := $(VENV)/.installed
 
-ifeq ($(OS),Windows_NT)
-  BIN := $(VENV)/Scripts
-else
-  BIN := $(VENV)/bin
-endif
+BROKER ?= 10.10.16.136
+CAMERA ?= 0
+FPS    ?= 10
 
-STAMP := $(VENV)/.installed
-
-.PHONY: help install run dev clean
+.PHONY: help install run clean
 
 help:
-	@echo "make install | run | dev | clean   (PORT=$(PORT) HOST=$(HOST))"
+	@sed -n '1,6p' Makefile
 
 $(BIN)/python:
 	$(PYTHON) -m venv $(VENV) || { echo "venv 생성 실패: sudo apt install python3-venv"; exit 1; }
@@ -36,11 +31,8 @@ $(STAMP): requirements.txt | $(BIN)/python
 install: $(STAMP)
 
 run: $(STAMP)
-	$(BIN)/python main.py --host $(HOST) --port $(PORT)
-
-dev: $(STAMP)
-	$(BIN)/python main.py --host $(HOST) --port $(PORT) --reload
+	$(BIN)/python main.py --broker $(BROKER) --camera $(CAMERA) --fps $(FPS)
 
 clean:
-	rm -rf $(VENV) data/*.db
+	rm -rf $(VENV)
 	find . -name __pycache__ -type d -prune -exec rm -rf {} +

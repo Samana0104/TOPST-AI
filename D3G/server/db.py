@@ -1,4 +1,4 @@
-"""SQLite 저장소. data/server.db (git 제외)"""
+"""SQLite 저장소 (AI-G 추론 결과). data/server.db (git 제외)"""
 import json
 import sqlite3
 from pathlib import Path

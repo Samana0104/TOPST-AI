@@ -4,10 +4,12 @@
 - 학습 PC(Windows)에서 YOLO 모델을 학습해 onnx 로 변환하고, AI-G 의 NPU 로 추론하는 프로젝트다.
 - 실행 구성:
   ```
-  Raspberry Pi (카메라) ──영상──▶ D3-G (서버) ──연산 요청──▶ AI-G (NPU 추론)
-                                       ◀────── 결과 ──────
-                                       └──▶ 웹서버로 결과 제공
+  Raspberry Pi (USB 웹캠) ──MQTT──▶ D3-G (서버) ──연산 요청──▶ AI-G (NPU 추론)
+                                          ◀────── 결과 ──────
+                                          └──▶ 웹서버로 영상·결과 제공
   ```
+- 영상 전송: Pi 가 JPEG 프레임을 MQTT 토픽 `topst/camera/frame` 으로 publish, D3-G 의 mosquitto 브로커를 거쳐 D3-G 서버가 subscribe.
+  토픽 이름은 `Raspberry/main.py` 와 `D3G/server/app.py` 의 `FRAME_TOPIC` 이 같아야 한다.
 - 코드 배포: D3-G 는 `git pull`. AI-G 는 git 이 없어서 `Window/run.bat deploy` 로 TOPST 코드와 모델을 tar/scp 전송한다.
 - 사용자와의 설명 및 주석은 한국어를 기본으로 하고, 코드 식별자는 영어로 작성한다.
 
@@ -17,9 +19,9 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | 위치 | OS | Python | C++ 컴파일러 | 비고 |
 | --- | --- | --- | --- | --- |
 | 학습 PC | Windows 11 | 3.14 | 없음 (OpenCV/onnxruntime C++ 없음) | `Window/` 실행 |
-| D3-G `10.10.16.136` | Ubuntu 22.04 aarch64 | **3.10** | g++ 11.4, cmake 3.22, make | 서버 (영상 수신 → AI-G 연산 요청 → 웹 제공), git pull, OpenCV 4.5.4 |
-| AI-G `10.10.16.106` | Telechips Yocto 4.0 aarch64 | **없음** | **없음** | NPU 추론, git·인터넷 없음 → scp 전송 |
-| Raspberry Pi | Pi OS | 3.11 | - | 카메라 |
+| D3-G `10.10.16.136` | Ubuntu 22.04 aarch64 | **3.10** | g++ 11.4, cmake 3.22, make | `D3G/` 서버 + MQTT 브로커, git pull, OpenCV 4.5.4 |
+| AI-G `10.10.16.106` | Telechips Yocto 4.0 aarch64 | **없음** | **없음** | `TOPST/` NPU 추론, git·인터넷 없음 → scp 전송 |
+| Raspberry Pi | Pi OS | 3.11 | - | `Raspberry/` 카메라 (USB 웹캠) |
 
 - 보드 접속은 `topst@<IP>`, PC 의 SSH 키로 비밀번호 없이 된다. **비밀번호를 파일·커밋·로그에 넣지 않는다.**
 - 보드에 apt 설치 등 시스템 변경은 사용자에게 먼저 묻는다.
@@ -36,15 +38,16 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `TOPST/cpp/` | 보드 추론 — 배포용 (`main.cpp`, 모듈마다 `inc/` + `src/`) | 자유 |
 | `TOPST/Makefile` | D3-G 용: `install` / `run` / `build` / `run-cpp` / `compare` | 자유 |
 | `TOPST/models/`, `outputs/`, `cpp/build/`, `.venv/`, `third_party/` | 받은 모델, 비교 덤프, 빌드 산출물, 가상환경, onnxruntime | 커밋하지 않는다 |
-| `Raspberry/` | 이전 구성의 결과 수신 서버 (FastAPI + SQLite). 새 구성(카메라)에 맞게 바뀔 예정 | 자유 |
-| `Raspberry/data/` | SQLite DB | 커밋하지 않는다 |
+| `Raspberry/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, `make run`) | 자유 |
+| `D3G/` | 서버: MQTT 로 프레임 수신, 웹 제공(`/`, `/stream`, `/frame.jpg`), 추론 결과 저장(`/results`). FastAPI + SQLite, `make deps` / `make run` | 자유 |
+| `D3G/data/` | SQLite DB | 커밋하지 않는다 |
 
 - C++ 모듈은 폴더 안에 `inc/`(헤더)와 `src/`(구현)를 둔다. (`cpp/pre/inc/pre.h`, `cpp/pre/src/pre.cpp`) `main.cpp` 는 `cpp/` 최상위.
   새 모듈은 폴더를 만들고 `cpp/CMakeLists.txt` 의 `TOPST_MODULES` 에 추가한다. 등록된 모듈의 `src/*.cpp` 는 자동 포함된다.
 - 모든 모듈의 `inc/` 가 한 include 경로를 공유하므로 헤더 파일 이름은 모듈끼리 겹치지 않게 짓는다.
 
 ## 코딩 컨벤션 — Python
-`Window/`, `TOPST/python/`, `Raspberry/` 의 Python 코드에 적용한다.
+`Window/`, `TOPST/python/`, `D3G/`, `Raspberry/` 의 Python 코드에 적용한다.
 
 ### 이름 규칙 (PEP 8, 현재 코드 방식)
 | 대상 | 규칙 | 예시 |
@@ -64,7 +67,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 - 의미가 드러나지 않는 숫자는 이름 있는 상수로 만든다. 인덱스처럼 바로 보이는 숫자는 그대로 둔다.
 
 ### Python 버전 — 가장 낮은 실행 위치에 맞춘다
-- `TOPST/python/` 은 **3.10**(D3-G), `Raspberry/` 는 **3.11** 에서 돌아가야 한다. `Window/` 는 PC 전용이라 제한 없다.
+- `TOPST/python/`, `D3G/` 는 **3.10**(D3-G), `Raspberry/` 는 **3.11** 에서 돌아가야 한다. `Window/` 는 PC 전용이라 제한 없다.
 - PC(3.14)에서 통과해도 보드에서 깨진다. 쓰지 말 것: `tomllib`, `ExceptionGroup` / `except*`, `typing.Self`,
   `asyncio.TaskGroup`, `datetime.UTC`, 3.12+ 의 `type X = ...` 와 새 제네릭 문법, f-string 안의 같은 따옴표 중첩.
   (`match` 문, `X | None` 표기는 3.10 에서 된다)
@@ -137,7 +140,9 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 - `TOPST/cpp`: PC 에서는 빌드할 수 없다. push 후 D3-G 에서 `git pull` → `make build` 로 확인한다. 새 경고를 남기지 않는다.
 - 전처리·백엔드를 바꾸면 D3-G 에서 `make compare` 가 통과하는지 확인한다.
 - `Window/run.bat`: 보드 전송은 `set DRYRUN=1` 로 먼저 명령만 확인한다. 이 PC 는 현재 폴더 실행이 막혀 있어 `.\run.bat` 이나 전체 경로로 실행한다.
-- `Raspberry/`: 서버 API 는 `TestClient` 나 `curl` 로 `/health`, `/results`(정상·잘못된 본문)를 확인한다.
+- `D3G/`: 서버 API 는 `TestClient` 나 `curl` 로 `/health`, `/frame.jpg`, `/results`(정상·잘못된 본문)를 확인한다.
+  브로커 없이도 서버는 떠야 한다 (`/health` 의 `mqtt_connected` 로 연결 상태 확인).
+- `Raspberry/`: 웹캠이 없으면 `--camera <영상 파일>` 로 흐름을 확인한다. MQTT 전체 경로는 D3-G 브로커로 확인한다.
 - AI-G NPU, 실제 학습(GPU), 하드웨어 연동처럼 직접 확인할 수 없는 동작은 보고에 명시한다.
 - 사용자 변경을 보존하고, 완료 전에 diff 를 확인해 작업 범위 밖 변경이 없는지 살핀다.
 - 결과는 변경 내용과 검증 결과를 간결하게 보고한다. 확인하지 못한 동작과 남은 제약이 있으면 명시한다.

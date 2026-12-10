@@ -1,19 +1,81 @@
-"""서버 실행. 보통은 `make run` 으로 실행.
-    python main.py --host 0.0.0.0 --port 8000 [--reload]
+"""Raspberry Pi 카메라: USB 웹캠 프레임을 JPEG 로 압축해 MQTT 로 D3-G 에 보낸다. 보통은 `make run`.
+    python main.py --broker 10.10.16.136 [--camera 0] [--fps 10] [--width 640 --height 480]
 """
 import argparse
+import sys
+import time
 
-import uvicorn
+import cv2
+import paho.mqtt.client as mqtt
+
+D3G_BROKER = "10.10.16.136"
+FRAME_TOPIC = "topst/camera/frame"   # D3G/server/app.py 의 FRAME_TOPIC 과 같아야 한다
+REPORT_INTERVAL_S = 5.0
+MAX_READ_FAILS = 30                  # 연속으로 이만큼 못 읽으면 카메라가 빠진 것으로 보고 종료
 
 
 def main():
+    # 파일/서비스로 출력을 돌려도 상태 로그가 바로 보이게 (기본은 모아서 늦게 씀)
+    sys.stdout.reconfigure(line_buffering=True)
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="0.0.0.0", help="0.0.0.0 이어야 보드에서 접속 가능")
-    ap.add_argument("--port", type=int, default=8000)
-    ap.add_argument("--reload", action="store_true", help="코드 수정 시 자동 재시작 (개발용)")
+    ap.add_argument("--broker", default=D3G_BROKER, help="MQTT 브로커 (D3-G)")
+    ap.add_argument("--port", type=int, default=1883)
+    ap.add_argument("--topic", default=FRAME_TOPIC)
+    ap.add_argument("--camera", default="0", help="카메라 번호 또는 장치 경로 (예: /dev/video0)")
+    ap.add_argument("--width", type=int, default=640)
+    ap.add_argument("--height", type=int, default=480)
+    ap.add_argument("--fps", type=float, default=10.0, help="보내는 초당 프레임 수")
+    ap.add_argument("--quality", type=int, default=80, help="JPEG 품질 1~100")
     args = ap.parse_args()
 
-    uvicorn.run("server.app:app", host=args.host, port=args.port, reload=args.reload)
+    source = int(args.camera) if args.camera.isdecimal() else args.camera
+    cap = cv2.VideoCapture(source)
+    if not cap.isOpened():
+        sys.exit(f"카메라를 열 수 없음: {args.camera}")
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, args.width)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, args.height)
+
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="topst-camera")
+    client.on_connect = lambda c, u, f, rc, p: print(f"[mqtt] 연결됨 {args.broker}:{args.port} ({rc})")
+    client.on_disconnect = lambda c, u, f, rc, p: print(f"[mqtt] 연결 끊김 ({rc})")
+    client.reconnect_delay_set(min_delay=1, max_delay=10)
+    # connect_async: 브로커(D3-G)가 아직 안 떠 있어도 카메라는 돌고, 백그라운드에서 재연결한다
+    client.connect_async(args.broker, args.port)
+    client.loop_start()
+
+    interval = 1.0 / args.fps
+    encode_opts = [cv2.IMWRITE_JPEG_QUALITY, args.quality]
+    sent, fails, last_report = 0, 0, time.monotonic()
+    print(f"카메라 {args.camera} -> mqtt://{args.broker}:{args.port}/{args.topic}  (Ctrl+C 로 종료)")
+    try:
+        while True:
+            started = time.monotonic()
+            ok, frame = cap.read()
+            if not ok:
+                fails += 1
+                if fails >= MAX_READ_FAILS:
+                    sys.exit(f"카메라에서 프레임을 읽을 수 없음: {args.camera}")
+                time.sleep(0.1)
+                continue
+            fails = 0
+
+            ok, jpg = cv2.imencode(".jpg", frame, encode_opts)
+            # 연결이 끊겨 있으면 쌓아두지 않고 버린다 (실시간 영상이라 지난 프레임은 의미 없음)
+            if ok and client.is_connected():
+                client.publish(args.topic, jpg.tobytes(), qos=0)
+                sent += 1
+
+            now = time.monotonic()
+            if now - last_report >= REPORT_INTERVAL_S:
+                print(f"{sent / (now - last_report):.1f} fps 전송, {frame.shape[1]}x{frame.shape[0]}, {len(jpg) // 1024} KB/frame")
+                sent, last_report = 0, now
+            time.sleep(max(0.0, interval - (time.monotonic() - started)))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        cap.release()
+        client.loop_stop()
+        client.disconnect()
 
 
 if __name__ == "__main__":
