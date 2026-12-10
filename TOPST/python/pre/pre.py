@@ -4,22 +4,25 @@ import numpy as np
 
 from config import Config
 
+CHANNELS = 3
+
 
 def preprocess(bgr: np.ndarray, cfg: Config) -> np.ndarray:
-    W, H = cfg.input_width, cfg.input_height
+    width, height = cfg.input_width, cfg.input_height
     h, w = bgr.shape[:2]
 
     if cfg.letterbox:
-        r = min(W / w, H / h)
-        nw, nh = int(w * r + 0.5), int(h * r + 0.5)
-        resized = cv2.resize(bgr, (nw, nh), interpolation=cv2.INTER_LINEAR)
-        left, top = (W - nw) // 2, (H - nh) // 2
+        r = min(width / w, height / h)
+        # +0.5 후 버림: cpp 의 static_cast<int>(x + 0.5) 와 같은 반올림
+        new_w, new_h = int(w * r + 0.5), int(h * r + 0.5)
+        resized = cv2.resize(bgr, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+        left, top = (width - new_w) // 2, (height - new_h) // 2
         img = cv2.copyMakeBorder(
-            resized, top, H - nh - top, left, W - nw - left,
-            cv2.BORDER_CONSTANT, value=(cfg.pad_value,) * 3,
+            resized, top, height - new_h - top, left, width - new_w - left,
+            cv2.BORDER_CONSTANT, value=(cfg.pad_value,) * CHANNELS,
         )
     else:
-        img = cv2.resize(bgr, (W, H), interpolation=cv2.INTER_LINEAR)
+        img = cv2.resize(bgr, (width, height), interpolation=cv2.INTER_LINEAR)
 
     if cfg.color == "RGB":
         img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)

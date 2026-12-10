@@ -19,8 +19,8 @@ class Config:
     letterbox: bool
     pad_value: int
     scale: float
-    mean: list
-    std: list
+    mean: list[float]
+    std: list[float]
 
 
 def load_config(board: str) -> Config:

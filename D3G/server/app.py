@@ -4,6 +4,7 @@
 """
 import asyncio
 import os
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -23,7 +24,7 @@ receiver = FrameReceiver(MQTT_HOST, MQTT_PORT, FRAME_TOPIC)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     db.init_db()
     receiver.start()
     yield
@@ -34,24 +35,24 @@ app = FastAPI(title="TOPST D3-G Server", lifespan=lifespan)
 
 
 @app.get("/", response_class=HTMLResponse)
-def index():
+def index() -> str:
     return "<h3>TOPST camera</h3><img src='/stream' style='max-width:100%'>"
 
 
 @app.get("/health")
-def health():
+def health() -> dict:
     return {"status": "ok", "camera": receiver.status()}
 
 
 @app.get("/frame.jpg")
-def frame():
+def frame() -> Response:
     _, jpg = receiver.latest()
     if jpg is None:
         raise HTTPException(404, "아직 받은 프레임이 없음 (카메라/MQTT 확인)")
     return Response(jpg, media_type="image/jpeg")
 
 
-async def mjpeg():
+async def mjpeg() -> AsyncIterator[bytes]:
     last = -1
     while True:
         seq, jpg = receiver.latest()
@@ -62,7 +63,7 @@ async def mjpeg():
 
 
 @app.get("/stream")
-def stream():
+def stream() -> StreamingResponse:
     return StreamingResponse(mjpeg(), media_type="multipart/x-mixed-replace; boundary=frame")
 
 
@@ -75,10 +76,10 @@ class ResultIn(BaseModel):
 
 
 @app.post("/results")
-def post_result(result: ResultIn):
+def post_result(result: ResultIn) -> dict:
     return {"id": db.add_result(result.board, result.data)}
 
 
 @app.get("/results")
-def get_results(board: Optional[str] = None, limit: int = 50):
+def get_results(board: Optional[str] = None, limit: int = db.DEFAULT_LIMIT) -> list[dict]:
     return db.list_results(board, limit)

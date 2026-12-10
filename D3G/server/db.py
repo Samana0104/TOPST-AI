@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Optional
 
 DB_PATH = Path(__file__).resolve().parents[1] / "data" / "server.db"
+DEFAULT_LIMIT = 50   # 결과 목록 기본 개수
 
 
 def _connect() -> sqlite3.Connection:
@@ -13,7 +14,7 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
-def init_db():
+def init_db() -> None:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with _connect() as conn:
         conn.execute(
@@ -35,7 +36,7 @@ def add_result(board: str, data: dict) -> int:
         return cur.lastrowid
 
 
-def list_results(board: Optional[str] = None, limit: int = 50) -> list:
+def list_results(board: Optional[str] = None, limit: int = DEFAULT_LIMIT) -> list[dict]:
     sql = "SELECT * FROM results"
     params: list = []
     if board:

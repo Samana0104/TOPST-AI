@@ -9,8 +9,8 @@ from config import Config
 
 
 class NpuBackend:
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config) -> None:
         raise NotImplementedError("NPU 는 AI-G 의 C++ 실행 파일로만 돈다 (run.sh)")
 
-    def run(self, x: np.ndarray) -> list:
+    def run(self, x: np.ndarray) -> list[np.ndarray]:
         raise NotImplementedError

@@ -14,7 +14,7 @@ from post import dump, postprocess
 from pre import preprocess
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--board", required=True, help="boards/<board>.json")
     ap.add_argument("--image", required=True)

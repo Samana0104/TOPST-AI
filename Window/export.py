@@ -20,7 +20,7 @@ def latest_best() -> Path:
     return cands[-1]
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--weights", default=None, help="생략하면 runs/ 에서 가장 최근 best.pt")
     ap.add_argument("--imgsz", type=int, default=640, help="학습 때와 같은 값")
@@ -38,7 +38,7 @@ def main():
     dst = EXPORT_DIR / "model.onnx"
     shutil.copy(out, dst)
     print(f"\n[OK] {dst}")
-    # TODO: AI-G 용 NPU 변환 (SDK 툴킷) -> export/model_npu.bin
+    # TODO: AI-G 용 NPU 변환 (TOPST AI-G NPU Toolkit) -> net.so, npu_cmd.bin, quantized_network.bin 폴더
     print("다음: NPU 변환 후 run.bat deploy   (AI-G 로 전송)")
 
 

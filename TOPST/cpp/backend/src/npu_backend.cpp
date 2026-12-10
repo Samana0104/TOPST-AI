@@ -84,9 +84,6 @@ public:
         }
     }
 
-    NpuBackend(const NpuBackend&) = delete;
-    NpuBackend& operator=(const NpuBackend&) = delete;
-
     std::vector<Tensor> run(const Tensor& input) override
     {
         const std::vector<int64_t> expected{1, height_, width_, CHANNELS};

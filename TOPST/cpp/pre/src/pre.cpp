@@ -1,38 +1,61 @@
 #include "pre.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <opencv2/imgproc.hpp>
 
-Tensor preprocess(const cv::Mat& bgr, const Config& cfg) {
-    const int W = cfg.input_width, H = cfg.input_height;
+namespace {
+
+constexpr int CHANNELS = 3;
+
+}  // namespace
+
+Tensor preprocess(const cv::Mat& bgr, const Config& cfg)
+{
+    const int width = cfg.input_width;
+    const int height = cfg.input_height;
     cv::Mat img;
 
-    if (cfg.letterbox) {
-        const double r = std::min((double)W / bgr.cols, (double)H / bgr.rows);
-        const int nw = (int)(bgr.cols * r + 0.5), nh = (int)(bgr.rows * r + 0.5);
+    if (cfg.letterbox)
+    {
+        const double r = std::min(static_cast<double>(width) / bgr.cols, static_cast<double>(height) / bgr.rows);
+        // +0.5 후 버림: python/pre/pre.py 의 int(x + 0.5) 와 같은 반올림
+        const int new_w = static_cast<int>(bgr.cols * r + 0.5);
+        const int new_h = static_cast<int>(bgr.rows * r + 0.5);
         cv::Mat resized;
-        cv::resize(bgr, resized, cv::Size(nw, nh), 0, 0, cv::INTER_LINEAR);
-        const int left = (W - nw) / 2, top = (H - nh) / 2;
-        cv::copyMakeBorder(resized, img, top, H - nh - top, left, W - nw - left,
+        cv::resize(bgr, resized, cv::Size(new_w, new_h), 0, 0, cv::INTER_LINEAR);
+        const int left = (width - new_w) / 2;
+        const int top = (height - new_h) / 2;
+        cv::copyMakeBorder(resized, img, top, height - new_h - top, left, width - new_w - left,
                            cv::BORDER_CONSTANT, cv::Scalar::all(cfg.pad_value));
-    } else {
-        cv::resize(bgr, img, cv::Size(W, H), 0, 0, cv::INTER_LINEAR);
+    }
+    else
+    {
+        cv::resize(bgr, img, cv::Size(width, height), 0, 0, cv::INTER_LINEAR);
     }
 
-    if (cfg.color == "RGB") cv::cvtColor(img, img, cv::COLOR_BGR2RGB);
+    if (cfg.color == "RGB")
+    {
+        cv::cvtColor(img, img, cv::COLOR_BGR2RGB);
+    }
 
     const bool nchw = cfg.layout == "NCHW";
+    const size_t plane = static_cast<size_t>(width) * height;
     Tensor t;
-    t.data.resize((size_t)W * H * 3);
-    t.shape = nchw ? std::vector<int64_t>{1, 3, H, W} : std::vector<int64_t>{1, H, W, 3};
+    t.data.resize(plane * CHANNELS);
+    t.shape = nchw ? std::vector<int64_t>{1, CHANNELS, height, width}
+                   : std::vector<int64_t>{1, height, width, CHANNELS};
 
-    for (int y = 0; y < H; ++y) {
-        const auto* row = img.ptr<cv::Vec3b>(y);
-        for (int x = 0; x < W; ++x) {
-            for (int c = 0; c < 3; ++c) {
-                const float v = ((float)row[x][c] * cfg.scale - cfg.mean[c]) / cfg.std[c];
-                const size_t idx = nchw ? (size_t)c * H * W + (size_t)y * W + x
-                                        : ((size_t)y * W + x) * 3 + c;
+    for (int y = 0; y < height; ++y)
+    {
+        const cv::Vec3b* row = img.ptr<cv::Vec3b>(y);
+        for (int x = 0; x < width; ++x)
+        {
+            const size_t pixel = static_cast<size_t>(y) * width + x;
+            for (int c = 0; c < CHANNELS; ++c)
+            {
+                const float v = (static_cast<float>(row[x][c]) * cfg.scale - cfg.mean[c]) / cfg.std[c];
+                const size_t idx = nchw ? c * plane + pixel : pixel * CHANNELS + c;
                 t.data[idx] = v;
             }
         }

@@ -9,11 +9,13 @@ import numpy as np
 
 from config import ROOT
 
+DEFAULT_ATOL = 1e-3   # 허용 오차. 같은 OpenCV·onnxruntime 이면 0 이 나온다
 
-def main():
+
+def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("stem", help="이미지 파일명 (확장자 제외)")
-    ap.add_argument("--atol", type=float, default=1e-3)
+    ap.add_argument("--atol", type=float, default=DEFAULT_ATOL)
     args = ap.parse_args()
 
     out_dir = ROOT / "outputs"

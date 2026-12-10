@@ -6,7 +6,7 @@ from config import Config
 
 
 class CpuBackend:
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config) -> None:
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = cfg.num_threads
         self.sess = ort.InferenceSession(
@@ -14,5 +14,5 @@ class CpuBackend:
         )
         self.input_name = self.sess.get_inputs()[0].name
 
-    def run(self, x: np.ndarray) -> list:
+    def run(self, x: np.ndarray) -> list[np.ndarray]:
         return self.sess.run(None, {self.input_name: x})

@@ -12,9 +12,13 @@ D3G_BROKER = "10.10.16.136"
 FRAME_TOPIC = "topst/camera/frame"   # D3G/server/app.py 의 FRAME_TOPIC 과 같아야 한다
 REPORT_INTERVAL_S = 5.0
 MAX_READ_FAILS = 30                  # 연속으로 이만큼 못 읽으면 카메라가 빠진 것으로 보고 종료
+READ_RETRY_S = 0.1                   # 읽기 실패 후 다시 읽기까지 대기
+RECONNECT_MIN_S = 1
+RECONNECT_MAX_S = 10
+BYTES_PER_KB = 1024
 
 
-def main():
+def main() -> None:
     # 파일/서비스로 출력을 돌려도 상태 로그가 바로 보이게 (기본은 모아서 늦게 씀)
     sys.stdout.reconfigure(line_buffering=True)
     ap = argparse.ArgumentParser()
@@ -38,7 +42,7 @@ def main():
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="topst-camera")
     client.on_connect = lambda c, u, f, rc, p: print(f"[mqtt] 연결됨 {args.broker}:{args.port} ({rc})")
     client.on_disconnect = lambda c, u, f, rc, p: print(f"[mqtt] 연결 끊김 ({rc})")
-    client.reconnect_delay_set(min_delay=1, max_delay=10)
+    client.reconnect_delay_set(min_delay=RECONNECT_MIN_S, max_delay=RECONNECT_MAX_S)
     # connect_async: 브로커(D3-G)가 아직 안 떠 있어도 카메라는 돌고, 백그라운드에서 재연결한다
     client.connect_async(args.broker, args.port)
     client.loop_start()
@@ -55,7 +59,7 @@ def main():
                 fails += 1
                 if fails >= MAX_READ_FAILS:
                     sys.exit(f"카메라에서 프레임을 읽을 수 없음: {args.camera}")
-                time.sleep(0.1)
+                time.sleep(READ_RETRY_S)
                 continue
             fails = 0
 
@@ -67,7 +71,7 @@ def main():
 
             now = time.monotonic()
             if now - last_report >= REPORT_INTERVAL_S:
-                print(f"{sent / (now - last_report):.1f} fps 전송, {frame.shape[1]}x{frame.shape[0]}, {len(jpg) // 1024} KB/frame")
+                print(f"{sent / (now - last_report):.1f} fps 전송, {frame.shape[1]}x{frame.shape[0]}, {len(jpg) // BYTES_PER_KB} KB/frame")
                 sent, last_report = 0, now
             time.sleep(max(0.0, interval - (time.monotonic() - started)))
     except KeyboardInterrupt:

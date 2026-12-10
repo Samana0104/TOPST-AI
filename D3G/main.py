@@ -7,7 +7,7 @@ import argparse
 import uvicorn
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="0.0.0.0", help="0.0.0.0 이어야 보드에서 접속 가능")
     ap.add_argument("--port", type=int, default=8000)

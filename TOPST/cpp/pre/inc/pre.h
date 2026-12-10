@@ -5,4 +5,4 @@
 #include "tensor.h"
 
 // python/pre/pre.py 와 동일한 전처리
-Tensor preprocess(const cv::Mat& bgr, const Config& cfg);
+[[nodiscard]] Tensor preprocess(const cv::Mat& bgr, const Config& cfg);

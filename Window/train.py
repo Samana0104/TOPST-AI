@@ -10,7 +10,7 @@ from ultralytics import YOLO
 ROOT = Path(__file__).resolve().parent
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True, help="데이터셋 yaml (datasets/ 아래, git 제외)")
     ap.add_argument("--model", default="yolo11n.pt", help="시작 가중치. D3-G(CPU)는 n 급 추천")

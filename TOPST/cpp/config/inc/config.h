@@ -4,7 +4,8 @@
 #include <string>
 
 // boards/<board>.json. python/config/config.py 와 같은 키.
-struct Config {
+struct Config
+{
     std::string board;
     std::string backend;  // "cpu" | "npu"
     std::filesystem::path model;
@@ -21,4 +22,4 @@ struct Config {
     std::array<float, 3> std{1.f, 1.f, 1.f};
 };
 
-Config load_config(const std::filesystem::path& root, const std::string& board);
+[[nodiscard]] Config load_config(const std::filesystem::path& root, const std::string& board);
