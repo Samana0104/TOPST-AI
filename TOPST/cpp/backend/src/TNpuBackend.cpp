@@ -5,10 +5,13 @@
 //       class 는 학습 데이터(data.yaml)와 같은 0 부터 번호로 바꿔 둔다
 //       좌표는 네트워크 입력(letterbox 된 이미지) 픽셀 기준
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <iterator>
 #include <memory>
+#include <opencv2/core.hpp>
 #include <stdexcept>
 #include <string>
 
@@ -92,6 +95,13 @@ public:
         {
             throw std::runtime_error("detector 후처리 모델만 지원");
         }
+        // NPU 는 0~255 그대로 받는다. 정규화가 있으면 RunImage 가 건너뛰는 변환과 결과가 달라진다
+        const bool identity = cfg.scale == 1.f && cfg.mean == std::array<float, 3>{0.f, 0.f, 0.f} &&
+                              cfg.std == std::array<float, 3>{1.f, 1.f, 1.f};
+        if (cfg.layout != "NHWC" || !identity)
+        {
+            throw std::runtime_error("NPU 는 board json 을 layout NHWC, scale 1, mean 0, std 1 로 둔다");
+        }
 
         inBuf.reset(buffer_alloc(npu.get(), CHANNELS * width * height));
         outBuf.reset(buffer_alloc(npu.get(), network_get_output_size(net.get())));
@@ -115,7 +125,28 @@ public:
             const float v = std::clamp(input.data[i], 0.0f, 255.0f);
             dst[i] = static_cast<uint8_t>(std::lround(v));
         }
+        return Infer();
+    }
 
+    std::vector<TTensor> RunImage(const cv::Mat& image, const TConfig& /*cfg*/) override
+    {
+        if (image.cols != width || image.rows != height || image.type() != CV_8UC3)
+        {
+            throw std::runtime_error("NPU 입력 이미지는 PrepareImage 결과 (uint8 3채널, 네트워크 크기) 여야 함");
+        }
+        uint8_t* dst = reinterpret_cast<uint8_t*>(buffer_get_addr(inBuf.get()));
+        const size_t rowBytes = static_cast<size_t>(width) * CHANNELS;
+        for (int y = 0; y < height; ++y)
+        {
+            std::memcpy(dst + y * rowBytes, image.ptr<uint8_t>(y), rowBytes);
+        }
+        return Infer();
+    }
+
+private:
+    // 입력 버퍼가 채워진 상태에서 추론 + net.so 후처리
+    std::vector<TTensor> Infer()
+    {
         npu_err_bits_t status{};
         npu_perf_t perf{};
         if (network_run(net.get(), inBuf.get(), outBuf.get(), &status, NPU_RUN_SYNC, &perf, RUN_TIMEOUT_MS) < 0)
@@ -139,7 +170,6 @@ public:
         return {det};
     }
 
-private:
     // 선언 순서 = 생성 순서, 소멸은 역순 (버퍼 -> 네트워크 -> 장치)
     std::unique_ptr<npu_t, TNpuCloser> npu;
     std::unique_ptr<npu_net_t, TNetCloser> net;

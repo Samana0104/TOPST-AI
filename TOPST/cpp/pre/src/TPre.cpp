@@ -35,7 +35,7 @@ TLetterbox ComputeLetterbox(const int cols, const int rows, const TConfig& cfg)
     return lb;
 }
 
-TTensor Preprocess(const cv::Mat& bgr, const TConfig& cfg)
+cv::Mat PrepareImage(const cv::Mat& bgr, const TConfig& cfg)
 {
     const int width = cfg.inputWidth;
     const int height = cfg.inputHeight;
@@ -58,7 +58,13 @@ TTensor Preprocess(const cv::Mat& bgr, const TConfig& cfg)
     {
         cv::cvtColor(img, img, cv::COLOR_BGR2RGB);
     }
+    return img;
+}
 
+TTensor ToTensor(const cv::Mat& img, const TConfig& cfg)
+{
+    const int width = cfg.inputWidth;
+    const int height = cfg.inputHeight;
     const bool nchw = cfg.layout == "NCHW";
     const size_t plane = static_cast<size_t>(width) * height;
     TTensor t;
@@ -81,5 +87,10 @@ TTensor Preprocess(const cv::Mat& bgr, const TConfig& cfg)
         }
     }
     return t;
+}
+
+TTensor Preprocess(const cv::Mat& bgr, const TConfig& cfg)
+{
+    return ToTensor(PrepareImage(bgr, cfg), cfg);
 }
 } // namespace KTopst

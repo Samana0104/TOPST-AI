@@ -107,9 +107,9 @@ int ServeMqtt(const KTopst::TConfig& cfg, const std::string& host, const int por
                 std::cerr << "warn: JPEG 디코딩 실패 (" << jpg.size() << " bytes)\n";
                 continue;
             }
-            const KTopst::TTensor x = KTopst::Preprocess(img, cfg);
+            const cv::Mat input = KTopst::PrepareImage(img, cfg);
             const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
-            const std::vector<KTopst::TTensor> outputs = backend->Run(x);
+            const std::vector<KTopst::TTensor> outputs = backend->RunImage(input, cfg);
             const double ms = ElapsedMs(t0);
             if (outputs.size() != 1 || outputs[0].shape.size() != 2 || outputs[0].shape[1] != DETECTION_FIELDS)
             {

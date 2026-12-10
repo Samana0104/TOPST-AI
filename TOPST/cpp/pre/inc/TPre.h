@@ -19,6 +19,11 @@ struct TLetterbox
 
 [[nodiscard]] TLetterbox ComputeLetterbox(int cols, int rows, const TConfig& cfg);
 
-// python/pre/pre.py 와 동일한 전처리
+// 1단계: 리사이즈(letterbox) + 색 순서. 네트워크 크기의 uint8 HWC 이미지 (NPU 는 이걸 바로 쓴다)
+[[nodiscard]] cv::Mat PrepareImage(const cv::Mat& bgr, const TConfig& cfg);
+// 2단계: scale / mean / std 정규화 + layout 에 맞춘 float 텐서
+[[nodiscard]] TTensor ToTensor(const cv::Mat& image, const TConfig& cfg);
+
+// python/pre/pre.py 와 동일한 전처리 (PrepareImage + ToTensor)
 [[nodiscard]] TTensor Preprocess(const cv::Mat& bgr, const TConfig& cfg);
 } // namespace KTopst

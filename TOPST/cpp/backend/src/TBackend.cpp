@@ -2,8 +2,15 @@
 
 #include <stdexcept>
 
+#include "TPre.h"
+
 namespace KTopst
 {
+std::vector<TTensor> TBackend::RunImage(const cv::Mat& image, const TConfig& cfg)
+{
+    return Run(ToTensor(image, cfg));
+}
+
 std::unique_ptr<TBackend> CreateBackend(const TConfig& cfg)
 {
     if (cfg.backend == "cpu")
