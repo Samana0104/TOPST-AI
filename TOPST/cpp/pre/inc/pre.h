@@ -1,5 +1,5 @@
 #pragma once
-#include <opencv2/core.h>
+#include <opencv2/core.hpp>
 
 #include "config.h"
 #include "tensor.h"

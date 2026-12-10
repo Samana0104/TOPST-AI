@@ -2,7 +2,7 @@
 //   ./cpp/build/topst --board d3-g --image samples/test.jpg [--dump] [--root .]
 #include <chrono>
 #include <iostream>
-#include <opencv2/imgcodecs.h>
+#include <opencv2/imgcodecs.hpp>
 #include <string>
 
 #include "backend.h"
