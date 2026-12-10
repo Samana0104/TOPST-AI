@@ -2,3 +2,6 @@
 Makefile text eol=lf
 *.mk     text eol=lf
 *.sh     text eol=lf
+
+# Windows 배치파일은 CRLF 고정 (LF면 goto/label 이 오동작할 수 있음)
+*.bat    text eol=crlf

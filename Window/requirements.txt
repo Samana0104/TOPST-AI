@@ -1,0 +1,5 @@
+# GPU 학습 시: run.bat setup 전에 https://pytorch.org 에서 CUDA 버전에 맞는 torch 를 먼저 설치
+# (그냥 설치하면 CPU 버전 torch 가 깔린다)
+ultralytics
+onnx
+onnxslim
