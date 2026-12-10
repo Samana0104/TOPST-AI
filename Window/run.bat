@@ -4,8 +4,9 @@ rem   Double-click   -> menu
 rem   run.bat setup                                   venv + libraries + SSH key on boards
 rem   run.bat train  --data datasets\mydata\data.yaml [--epochs 100 ...]
 rem   run.bat export [--weights runs\exp\weights\best.pt]   (default: latest best.pt)
-rem   run.bat deploy ai-g ^| d3-g ^| all               TOPST code + model -> board
+rem   run.bat deploy                                  TOPST code + model -> AI-G (scp; AI-G has no git)
 rem   set DRYRUN=1   -> deploy prints ssh/scp commands only
+rem   D3-G gets code with git pull, so deploy does not send to D3-G.
 setlocal
 cd /d "%~dp0"
 
@@ -16,12 +17,19 @@ set "D3G_HOST=10.10.16.136"
 rem relative to the board user's home
 set "REMOTE_ROOT=TOPST-AI"
 
+rem ---- PyTorch CUDA build (used by setup when an NVIDIA GPU is found) ----
+rem check https://download.pytorch.org/whl/ for other CUDA versions (cu130, cu128 ...)
+set "TORCH_CUDA=cu132"
+
 set "ONNX=export\model.onnx"
 set "NPU=export\model_npu.bin"
 set "PKG=%TEMP%\topst-deploy.tgz"
 set "TAR=%SystemRoot%\System32\tar.exe"
 set "SSH_OPTS=-o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new"
-if not defined PY  set "PY=python"
+rem Python for creating .venv: py launcher if present (a plain "python" can resolve to MSYS2 python,
+rem whose venv has no Scripts\python.exe), otherwise python. Override with: set PY=...
+if not defined PY where py >nul 2>&1 && set "PY=py -3"
+if not defined PY set "PY=python"
 if not defined VPY set "VPY=.venv\Scripts\python.exe"
 set "RUN="
 if "%DRYRUN%"=="1" set "RUN=echo [dry-run]"
@@ -58,9 +66,7 @@ echo ================ TOPST ================
 echo   1. setup        venv + libraries + SSH key
 echo   2. train
 echo   3. export       latest best.pt -^> export\model.onnx
-echo   4. deploy ai-g  TOPST code + model
-echo   5. deploy d3-g  TOPST code + model
-echo   6. deploy all
+echo   4. deploy       TOPST code + model -^> AI-G
 echo   0. exit
 echo =======================================
 set "SEL="
@@ -78,9 +84,7 @@ if "%SEL%"=="0" exit /b 0
 if "%SEL%"=="1" (call :setup & goto :menu_done)
 if "%SEL%"=="2" (call :menu_train & goto :menu_done)
 if "%SEL%"=="3" (call :export & goto :menu_done)
-if "%SEL%"=="4" (set "ARG1=ai-g" & call :deploy & goto :menu_done)
-if "%SEL%"=="5" (set "ARG1=d3-g" & call :deploy & goto :menu_done)
-if "%SEL%"=="6" (set "ARG1=all" & call :deploy & goto :menu_done)
+if "%SEL%"=="4" (call :deploy & goto :menu_done)
 echo invalid: %SEL%
 goto :menu
 :menu_done
@@ -109,8 +113,9 @@ if not exist "%VPY%" (
     echo === create .venv
     %PY% -m venv .venv || goto :setup_fail
 )
-echo === install requirements
 "%VPY%" -m pip install --upgrade pip || goto :setup_fail
+call :torch_cuda || goto :setup_fail
+echo === install requirements
 "%VPY%" -m pip install -r requirements.txt || goto :setup_fail
 
 set "KEY=%USERPROFILE%\.ssh\id_ed25519"
@@ -126,6 +131,21 @@ exit /b 0
 :setup_fail
 echo [FAIL] setup failed
 exit /b 1
+
+rem ---- :torch_cuda  (NVIDIA GPU -> CUDA torch before requirements, so pip keeps it) ----
+:torch_cuda
+where nvidia-smi >nul 2>&1 || (
+    echo === no NVIDIA GPU - CPU torch will be installed
+    exit /b 0
+)
+"%VPY%" -c "import torch, sys; sys.exit(0 if torch.cuda.is_available() else 1)" >nul 2>&1 && (
+    echo === CUDA torch already installed - skip
+    exit /b 0
+)
+echo === install CUDA torch ^(%TORCH_CUDA%^)
+rem --force-reinstall: replace a CPU build of the same version / --no-deps: deps come from requirements.txt
+"%VPY%" -m pip install --force-reinstall --no-deps torch torchvision --index-url https://download.pytorch.org/whl/%TORCH_CUDA%
+exit /b %errorlevel%
 
 rem ---- :register <host>  (skips if key already works; board offline -> warn only) ----
 :register
@@ -165,18 +185,16 @@ exit /b 1
 
 rem ================= deploy =================
 :deploy
-if /i "%ARG1%"=="ai-g" goto :deploy_ok
-if /i "%ARG1%"=="d3-g" goto :deploy_ok
-if /i "%ARG1%"=="all"  goto :deploy_ok
-call :usage
-exit /b 2
-:deploy_ok
+rem "deploy" and "deploy ai-g" both go to AI-G
+if defined ARG1 if /i not "%ARG1%"=="ai-g" (
+    call :usage
+    exit /b 2
+)
 echo === pack TOPST code
 if exist "%PKG%" del "%PKG%"
 "%TAR%" -czf "%PKG%" --exclude=TOPST/models --exclude=TOPST/outputs --exclude=TOPST/cpp/build --exclude=__pycache__ --exclude=TOPST/.venv --exclude=TOPST/third_party -C .. TOPST
 if errorlevel 1 goto :deploy_fail
-if /i not "%ARG1%"=="d3-g" (call :send %AIG_HOST% ai-g || goto :deploy_fail)
-if /i not "%ARG1%"=="ai-g" (call :send %D3G_HOST% d3-g || goto :deploy_fail)
+call :send %AIG_HOST% || goto :deploy_fail
 del "%PKG%"
 echo [OK] deploy done
 exit /b 0
@@ -185,9 +203,9 @@ if exist "%PKG%" del "%PKG%"
 echo [FAIL] deploy failed
 exit /b 1
 
-rem ---- :send <host> <board> ----
+rem ---- :send <host> ----
 :send
-echo === %2 (%1)
+echo === ai-g (%1)
 %RUN% scp %SSH_OPTS% "%PKG%" %BOARD_USER%@%1:/tmp/topst-deploy.tgz || exit /b 1
 %RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %REMOTE_ROOT%/TOPST/models" || exit /b 1
 echo   code  -^> ~/%REMOTE_ROOT%/TOPST
@@ -197,7 +215,6 @@ if exist "%ONNX%" (
 ) else (
     echo [WARN] %ONNX% not found - model not sent ^(run export first^)
 )
-if /i not "%2"=="ai-g" exit /b 0
 if exist "%NPU%" (
     %RUN% scp %SSH_OPTS% "%NPU%" %BOARD_USER%@%1:%REMOTE_ROOT%/TOPST/models/ || exit /b 1
     echo   model -^> ~/%REMOTE_ROOT%/TOPST/models/model_npu.bin
@@ -212,5 +229,5 @@ echo usage: run.bat                       ^(menu^)
 echo        run.bat setup
 echo        run.bat train  --data datasets\mydata\data.yaml [options]
 echo        run.bat export [--weights runs\exp\weights\best.pt]
-echo        run.bat deploy ai-g ^| d3-g ^| all
+echo        run.bat deploy                    ^(AI-G^)
 exit /b 0

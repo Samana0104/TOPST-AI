@@ -39,7 +39,7 @@ def main():
     shutil.copy(out, dst)
     print(f"\n[OK] {dst}")
     # TODO: AI-G 용 NPU 변환 (SDK 툴킷) -> export/model_npu.bin
-    print("다음: run.bat deploy d3-g   (AI-G 는 NPU 변환 후 run.bat deploy ai-g)")
+    print("다음: NPU 변환 후 run.bat deploy   (AI-G 로 전송)")
 
 
 if __name__ == "__main__":

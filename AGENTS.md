@@ -1,10 +1,14 @@
 # TOPST-AI 작업 규칙
 
 ## 프로젝트
-- 학습 PC(Windows)에서 YOLO 모델을 학습해 onnx 로 변환하고, TOPST 보드(AI-G, D3-G)로 보내 추론하는 프로젝트다.
-  보드의 추론 결과는 Raspberry Pi 서버가 받는다.
-- 흐름: `Window/run.bat` (학습 → onnx 변환 → 보드 전송) → `TOPST/` (보드에서 추론) → `Raspberry/` (결과 수신)
-- 코드는 git clone 이 아니라 `run.bat deploy` 로 보드에 tar 전송한다. (AI-G 에 git 이 없다)
+- 학습 PC(Windows)에서 YOLO 모델을 학습해 onnx 로 변환하고, AI-G 의 NPU 로 추론하는 프로젝트다.
+- 실행 구성:
+  ```
+  Raspberry Pi (카메라) ──영상──▶ D3-G (서버) ──연산 요청──▶ AI-G (NPU 추론)
+                                       ◀────── 결과 ──────
+                                       └──▶ 웹서버로 결과 제공
+  ```
+- 코드 배포: D3-G 는 `git pull`. AI-G 는 git 이 없어서 `Window/run.bat deploy` 로 TOPST 코드와 모델을 tar/scp 전송한다.
 - 사용자와의 설명 및 주석은 한국어를 기본으로 하고, 코드 식별자는 영어로 작성한다.
 
 ## 실행 환경
@@ -13,9 +17,9 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | 위치 | OS | Python | C++ 컴파일러 | 비고 |
 | --- | --- | --- | --- | --- |
 | 학습 PC | Windows 11 | 3.14 | 없음 (OpenCV/onnxruntime C++ 없음) | `Window/` 실행 |
-| D3-G `10.10.16.136` | Ubuntu 22.04 aarch64 | **3.10** | g++ 11.4, cmake 3.22, make | CPU 추론, OpenCV 4.5.4 |
-| AI-G `10.10.16.106` | Telechips Yocto 4.0 aarch64 | **없음** | **없음** | NPU 추론, git·인터넷 없음 |
-| Raspberry Pi | Pi OS | 3.11 | - | `Raspberry/` 실행 |
+| D3-G `10.10.16.136` | Ubuntu 22.04 aarch64 | **3.10** | g++ 11.4, cmake 3.22, make | 서버 (영상 수신 → AI-G 연산 요청 → 웹 제공), git pull, OpenCV 4.5.4 |
+| AI-G `10.10.16.106` | Telechips Yocto 4.0 aarch64 | **없음** | **없음** | NPU 추론, git·인터넷 없음 → scp 전송 |
+| Raspberry Pi | Pi OS | 3.11 | - | 카메라 |
 
 - 보드 접속은 `topst@<IP>`, PC 의 SSH 키로 비밀번호 없이 된다. **비밀번호를 파일·커밋·로그에 넣지 않는다.**
 - 보드에 apt 설치 등 시스템 변경은 사용자에게 먼저 묻는다.
@@ -24,7 +28,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 ## 폴더 구조
 | 경로 | 내용 | 수정 |
 | --- | --- | --- |
-| `Window/run.bat` | 학습 PC 진입점: `setup` / `train` / `export` / `deploy` (더블클릭 시 메뉴). 보드 IP·계정 설정 포함 | 자유 |
+| `Window/run.bat` | 학습 PC 진입점: `setup` / `train` / `export` / `deploy`(AI-G 로 전송) (더블클릭 시 메뉴). 보드 IP·계정 설정 포함 | 자유 |
 | `Window/train.py`, `Window/export.py` | YOLO 학습, `best.pt` → `export/model.onnx` | 자유 |
 | `Window/datasets/`, `runs/`, `export/`, `.venv/` | 데이터셋, 학습 결과, 보드로 보낼 모델, 가상환경 | 커밋하지 않는다 |
 | `TOPST/boards/*.json` | 보드별 설정 (전처리 값, 모델 경로, 백엔드). Python·C++ 공용 | 자유 |
@@ -32,7 +36,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `TOPST/cpp/` | 보드 추론 — 배포용 (`main.cpp`, 모듈마다 `inc/` + `src/`) | 자유 |
 | `TOPST/Makefile` | D3-G 용: `install` / `run` / `build` / `run-cpp` / `compare` | 자유 |
 | `TOPST/models/`, `outputs/`, `cpp/build/`, `.venv/`, `third_party/` | 받은 모델, 비교 덤프, 빌드 산출물, 가상환경, onnxruntime | 커밋하지 않는다 |
-| `Raspberry/` | 결과 수신 서버 (FastAPI + SQLite, `make run`) | 자유 |
+| `Raspberry/` | 이전 구성의 결과 수신 서버 (FastAPI + SQLite). 새 구성(카메라)에 맞게 바뀔 예정 | 자유 |
 | `Raspberry/data/` | SQLite DB | 커밋하지 않는다 |
 
 - C++ 모듈은 폴더 안에 `inc/`(헤더)와 `src/`(구현)를 둔다. (`cpp/pre/inc/pre.h`, `cpp/pre/src/pre.cpp`) `main.cpp` 는 `cpp/` 최상위.
@@ -130,7 +134,7 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 
 ## 검증 및 보고
 - `TOPST/python`: PC 에서 `python/main.py` 로 확인하고, 보드 동작은 D3-G 에서 `make run` 으로 확인한다.
-- `TOPST/cpp`: PC 에서는 빌드할 수 없다. `run.bat deploy d3-g` 후 D3-G 에서 `make build` 로 확인한다. 새 경고를 남기지 않는다.
+- `TOPST/cpp`: PC 에서는 빌드할 수 없다. push 후 D3-G 에서 `git pull` → `make build` 로 확인한다. 새 경고를 남기지 않는다.
 - 전처리·백엔드를 바꾸면 D3-G 에서 `make compare` 가 통과하는지 확인한다.
 - `Window/run.bat`: 보드 전송은 `set DRYRUN=1` 로 먼저 명령만 확인한다. 이 PC 는 현재 폴더 실행이 막혀 있어 `.\run.bat` 이나 전체 경로로 실행한다.
 - `Raspberry/`: 서버 API 는 `TestClient` 나 `curl` 로 `/health`, `/results`(정상·잘못된 본문)를 확인한다.
