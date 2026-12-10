@@ -1,0 +1,40 @@
+# ===== 공통 (모든 폴더) =====
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# 비밀 정보 (보드/서버 접속 정보 등)
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.ipynb_checkpoints/
+
+# 모델 가중치 / 변환 결과물 (scp로만 전달, git에는 안 올림)
+*.pt
+*.pth
+*.onnx
+*.tflite
+*.h5
+*.ckpt
+*.safetensors
+*.bin
+
+# 로그
+*.log
+logs/

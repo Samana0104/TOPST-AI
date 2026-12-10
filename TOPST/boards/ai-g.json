@@ -1,0 +1,17 @@
+{
+  "board": "ai-g",
+  "backend": "npu",
+  "model": "models/model_npu.bin",
+  "note": "model 경로/확장자는 NPU SDK 변환 결과에 맞게 수정",
+  "num_threads": 4,
+
+  "input_width": 640,
+  "input_height": 640,
+  "layout": "NCHW",
+  "color": "RGB",
+  "letterbox": 1,
+  "pad_value": 114,
+  "scale": 0.00392156862745098,
+  "mean": [0.0, 0.0, 0.0],
+  "std": [1.0, 1.0, 1.0]
+}

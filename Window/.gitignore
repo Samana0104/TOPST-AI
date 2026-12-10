@@ -1,0 +1,18 @@
+# ===== Window: 학습 환경 =====
+
+# 데이터셋
+datasets/
+data/
+
+# 학습 결과
+runs/
+checkpoints/
+wandb/
+mlruns/
+
+# 보드로 보낼 가중치 모아두는 폴더 (scp 원본)
+export/
+
+# 빌드 결과물
+build/
+dist/

@@ -1,0 +1,61 @@
+// 사용법 (TOPST 폴더에서):
+//   ./cpp/build/topst --board d3-g --image samples/test.jpg [--dump] [--root .]
+#include <chrono>
+#include <iostream>
+#include <opencv2/imgcodecs.hpp>
+#include <string>
+
+#include "backend/backend.hpp"
+#include "config.hpp"
+#include "post.hpp"
+#include "pre.hpp"
+
+static int usage() {
+    std::cerr << "usage: topst --board <name> --image <path> [--dump] [--root <TOPST dir>]\n";
+    return 2;
+}
+
+int main(int argc, char** argv) {
+    std::string board, image;
+    std::filesystem::path root = ".";
+    bool do_dump = false;
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--board" && i + 1 < argc) board = argv[++i];
+        else if (a == "--image" && i + 1 < argc) image = argv[++i];
+        else if (a == "--root" && i + 1 < argc) root = argv[++i];
+        else if (a == "--dump") do_dump = true;
+        else return usage();
+    }
+    if (board.empty() || image.empty()) return usage();
+
+    try {
+        const Config cfg = load_config(root, board);
+        const cv::Mat img = cv::imread(image);
+        if (img.empty()) throw std::runtime_error("이미지를 열 수 없음: " + image);
+
+        auto backend = create_backend(cfg);
+        const Tensor x = preprocess(img, cfg);
+
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto outputs = backend->run(x);
+        const double ms =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+
+        std::cout << "[" << cfg.board << "/" << cfg.backend << "] infer=" << ms << " ms\n";
+
+        if (do_dump) {
+            std::vector<std::pair<std::string, const Tensor*>> tensors{{"input", &x}};
+            for (size_t i = 0; i < outputs.size(); ++i)
+                tensors.emplace_back("out" + std::to_string(i), &outputs[i]);
+            dump(tensors, root / "outputs", std::filesystem::path(image).stem().string(), "cpp");
+        }
+
+        postprocess(outputs, cfg);
+    } catch (const std::exception& e) {
+        std::cerr << "error: " << e.what() << "\n";
+        return 1;
+    }
+    return 0;
+}

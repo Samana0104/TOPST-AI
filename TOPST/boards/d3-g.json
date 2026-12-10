@@ -1,0 +1,16 @@
+{
+  "board": "d3-g",
+  "backend": "cpu",
+  "model": "models/model.onnx",
+  "num_threads": 4,
+
+  "input_width": 640,
+  "input_height": 640,
+  "layout": "NCHW",
+  "color": "RGB",
+  "letterbox": 1,
+  "pad_value": 114,
+  "scale": 0.00392156862745098,
+  "mean": [0.0, 0.0, 0.0],
+  "std": [1.0, 1.0, 1.0]
+}
