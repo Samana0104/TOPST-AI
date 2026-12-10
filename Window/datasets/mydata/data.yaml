@@ -1,0 +1,13 @@
+train: ../train/images
+val: ../valid/images
+test: ../test/images
+
+nc: 5
+names: ['helmet', 'no-helmet', 'no-vest', 'person', 'vest']
+
+roboflow:
+  workspace: s-workspace-zd1is
+  project: construction-safety-gsnvb-fzfrc
+  version: 1
+  license: CC BY 4.0
+  url: https://universe.roboflow.com/s-workspace-zd1is/construction-safety-gsnvb-fzfrc/dataset/1

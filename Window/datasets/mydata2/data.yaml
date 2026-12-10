@@ -1,0 +1,13 @@
+train: ../train/images
+val: ../valid/images
+test: ../test/images
+
+nc: 2
+names: ['Fire', 'Smoke']
+
+roboflow:
+  workspace: s-workspace-zd1is
+  project: fire-h2gkf-lwdtw
+  version: 1
+  license: CC BY 4.0
+  url: https://universe.roboflow.com/s-workspace-zd1is/fire-h2gkf-lwdtw/dataset/1

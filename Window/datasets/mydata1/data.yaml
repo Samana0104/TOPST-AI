@@ -1,0 +1,13 @@
+train: ../train/images
+val: ../valid/images
+test: ../test/images
+
+nc: 7
+names: ['Fire', 'Smoke', 'helmet', 'no-helmet', 'no-vest', 'person', 'vest']
+
+roboflow:
+  workspace: s-workspace-zd1is
+  project: 2-hiaur
+  version: 1
+  license: CC BY 4.0
+  url: https://universe.roboflow.com/s-workspace-zd1is/2-hiaur/dataset/1
