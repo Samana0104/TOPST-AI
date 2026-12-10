@@ -17,3 +17,8 @@ results/
 # 보드에서 make 가 만드는 것
 .venv/
 third_party/
+cpp/build-aig/
+dist-aig/
+
+# AI-G 에 run.bat deploy 가 넣는 실행 파일
+bin/

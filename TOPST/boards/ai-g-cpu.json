@@ -1,0 +1,17 @@
+{
+  "board": "ai-g-cpu",
+  "backend": "cpu",
+  "model": "models/model.onnx",
+  "note": "NPU 백엔드 전까지 AI-G 에서 CPU(onnxruntime) 로 확인용. 4 스레드는 segfault, 3 스레드 반복 실행 중 보드가 재부팅돼서 1",
+  "num_threads": 1,
+
+  "input_width": 640,
+  "input_height": 640,
+  "layout": "NCHW",
+  "color": "RGB",
+  "letterbox": 1,
+  "pad_value": 114,
+  "scale": 0.00392156862745098,
+  "mean": [0.0, 0.0, 0.0],
+  "std": [1.0, 1.0, 1.0]
+}

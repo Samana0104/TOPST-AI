@@ -4,9 +4,11 @@ rem   Double-click   -> menu
 rem   run.bat setup                                   venv + libraries + SSH key on boards
 rem   run.bat train  --data datasets\mydata\data.yaml [--epochs 100 ...]
 rem   run.bat export [--weights runs\exp\weights\best.pt]   (default: latest best.pt)
-rem   run.bat deploy                                  TOPST code + model -> AI-G (scp; AI-G has no git)
+rem   run.bat deploy                                  TOPST code + model + binary -> AI-G (scp; AI-G has no git)
 rem   set DRYRUN=1   -> deploy prints ssh/scp commands only
-rem   D3-G gets code with git pull, so deploy does not send to D3-G.
+rem   D3-G gets code with git pull, so deploy does not send code to D3-G.
+rem   AI-G has no compiler: deploy builds the AI-G binary on D3-G (same aarch64 / glibc) from PUSHED code.
+rem   On AI-G:  ~/TOPST-AI/TOPST/run.sh  (see run.sh for options)
 setlocal
 cd /d "%~dp0"
 
@@ -66,7 +68,7 @@ echo ================ TOPST ================
 echo   1. setup        venv + libraries + SSH key
 echo   2. train
 echo   3. export       latest best.pt -^> export\model.onnx
-echo   4. deploy       TOPST code + model -^> AI-G
+echo   4. deploy       TOPST code + model + binary -^> AI-G
 echo   0. exit
 echo =======================================
 set "SEL="
@@ -190,9 +192,10 @@ if defined ARG1 if /i not "%ARG1%"=="ai-g" (
     call :usage
     exit /b 2
 )
+call :aig_build || goto :deploy_fail
 echo === pack TOPST code
 if exist "%PKG%" del "%PKG%"
-"%TAR%" -czf "%PKG%" --exclude=TOPST/models --exclude=TOPST/outputs --exclude=TOPST/cpp/build --exclude=__pycache__ --exclude=TOPST/.venv --exclude=TOPST/third_party -C .. TOPST
+"%TAR%" -czf "%PKG%" --exclude=TOPST/models --exclude=TOPST/outputs --exclude=TOPST/cpp/build --exclude=TOPST/cpp/build-aig --exclude=TOPST/dist-aig --exclude=TOPST/bin --exclude=__pycache__ --exclude=TOPST/.venv --exclude=TOPST/third_party -C .. TOPST
 if errorlevel 1 goto :deploy_fail
 call :send %AIG_HOST% || goto :deploy_fail
 del "%PKG%"
@@ -207,8 +210,13 @@ rem ---- :send <host> ----
 :send
 echo === ai-g (%1)
 %RUN% scp %SSH_OPTS% "%PKG%" %BOARD_USER%@%1:/tmp/topst-deploy.tgz || exit /b 1
-%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %REMOTE_ROOT%/TOPST/models" || exit /b 1
+%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %REMOTE_ROOT%/TOPST/models %REMOTE_ROOT%/TOPST/bin" || exit /b 1
 echo   code  -^> ~/%REMOTE_ROOT%/TOPST
+rem -3: copy D3-G -> AI-G through this PC (the boards have no keys to each other)
+set "DIST=%BOARD_USER%@%D3G_HOST%:%REMOTE_ROOT%/TOPST/dist-aig"
+%RUN% scp %SSH_OPTS% -3 %DIST%/topst %DIST%/libonnxruntime.so.1 %BOARD_USER%@%1:%REMOTE_ROOT%/TOPST/bin/ || exit /b 1
+%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "chmod +x %REMOTE_ROOT%/TOPST/run.sh %REMOTE_ROOT%/TOPST/bin/topst" || exit /b 1
+echo   bin   -^> ~/%REMOTE_ROOT%/TOPST/bin  ^(run: ./run.sh^)
 if exist "%ONNX%" (
     %RUN% scp %SSH_OPTS% "%ONNX%" %BOARD_USER%@%1:%REMOTE_ROOT%/TOPST/models/ || exit /b 1
     echo   model -^> ~/%REMOTE_ROOT%/TOPST/models/model.onnx
@@ -221,6 +229,21 @@ if exist "%NPU%" (
 ) else (
     echo [WARN] %NPU% not found - NPU model not sent
 )
+exit /b 0
+
+rem ---- :aig_build  AI-G binary built on D3-G -> D3-G ~/TOPST-AI/TOPST/dist-aig ----
+:aig_build
+set "D3G=%BOARD_USER%@%D3G_HOST%"
+set "AIG=%BOARD_USER%@%AIG_HOST%"
+set "AIG_LIBS=%REMOTE_ROOT%/TOPST/third_party/aig-libs"
+rem first time only: link against AI-G's own OpenCV (+ its deps), D3-G's OpenCV is a different version
+ssh %SSH_OPTS% -o BatchMode=yes %D3G% "test -f %AIG_LIBS%/liblzma.so.5" >nul 2>&1 && goto :aig_build_make
+echo === copy AI-G OpenCV libs -^> d3-g ^(first time^)
+%RUN% ssh %SSH_OPTS% %D3G% "mkdir -p %AIG_LIBS%" || exit /b 1
+%RUN% scp %SSH_OPTS% -3 %AIG%:/usr/lib/libopencv_core.so.405 %AIG%:/usr/lib/libopencv_imgproc.so.405 %AIG%:/usr/lib/libopencv_imgcodecs.so.405 %AIG%:/lib/libz.so.1 %AIG%:/usr/lib/libtbb.so.12 %AIG%:/usr/lib/libjpeg.so.62 %AIG%:/usr/lib/libwebp.so.7 %AIG%:/usr/lib/libpng16.so.16 %AIG%:/usr/lib/libtiff.so.5 %AIG%:/usr/lib/liblzma.so.5 %D3G%:%AIG_LIBS%/ || exit /b 1
+:aig_build_make
+echo === build AI-G binary on d3-g (%D3G_HOST%) - pushed code only (git pull)
+%RUN% ssh %SSH_OPTS% %D3G% "cd %REMOTE_ROOT% && git pull --ff-only && make -C TOPST build-aig" || exit /b 1
 exit /b 0
 
 rem ================= misc =================

@@ -22,6 +22,18 @@ if(NOT ONNXRUNTIME_INCLUDE_DIR OR NOT ONNXRUNTIME_LIB)
   message(FATAL_ERROR "onnxruntime 을 못 찾음: -DONNXRUNTIME_ROOT=<경로> 지정")
 endif()
 
+# ---- AI-G 용 빌드 (D3-G 에서 빌드해 AI-G 로 복사) ----
+# 두 보드는 aarch64·glibc 2.35·gcc 11 로 같지만 OpenCV .so 이름이 다르다 (D3-G 4.5.4 / AI-G 4.5.5 = .so.405).
+# AI-G 에서 가져온 .so 로 링크해 AI-G 에서 그대로 돌게 한다. 헤더는 D3-G 의 4.5.x 를 쓴다.
+set(AIG_LIB_DIR "" CACHE PATH "AI-G 에서 가져온 .so 폴더. 지정하면 AI-G 용으로 링크")
+set(AIG_OPENCV_SRC "" CACHE PATH "AI-G 와 같은 버전(4.5.5) OpenCV 소스 폴더. 헤더만 쓴다")
+if(AIG_LIB_DIR)
+  set(OpenCV_LIBS
+    ${AIG_LIB_DIR}/libopencv_core.so.405
+    ${AIG_LIB_DIR}/libopencv_imgproc.so.405
+    ${AIG_LIB_DIR}/libopencv_imgcodecs.so.405)
+endif()
+
 # 모듈 폴더마다 inc/(헤더) + src/(구현)
 set(TOPST_MODULES common config pre post backend)
 
@@ -34,12 +46,28 @@ foreach(m ${TOPST_MODULES})
 endforeach()
 
 add_executable(topst ${TOPST_SOURCES})
-target_include_directories(topst PRIVATE ${TOPST_INCLUDES} ${ONNXRUNTIME_INCLUDE_DIR})
+# OpenCV_INCLUDE_DIRS: AIG_LIB_DIR 로 OpenCV_LIBS 를 .so 경로로 바꾸면 헤더 경로가 따라오지 않아서 직접 넣는다
+target_include_directories(topst PRIVATE ${TOPST_INCLUDES} ${OpenCV_INCLUDE_DIRS} ${ONNXRUNTIME_INCLUDE_DIR})
 target_link_libraries(topst PRIVATE ${OpenCV_LIBS} ${ONNXRUNTIME_LIB})
 
 # 실행 시 libonnxruntime.so 를 찾도록 rpath 설정
-get_filename_component(ONNXRUNTIME_LIB_DIR ${ONNXRUNTIME_LIB} DIRECTORY)
-set_target_properties(topst PROPERTIES BUILD_RPATH ${ONNXRUNTIME_LIB_DIR})
+if(AIG_LIB_DIR)
+  # AI-G: 실행 파일 옆(bin/)의 libonnxruntime.so.1 을 쓴다. OpenCV 의 하위 의존성(libjpeg.so.62 등)은 링크 때만 AI-G 것을 본다
+  target_link_options(topst PRIVATE "LINKER:-rpath-link,${AIG_LIB_DIR}")
+  # 4.5.5 는 Point_/Size_/Rect_ 를 값으로 넘기고 4.5.4 헤더는 참조로 넘겨서, D3-G 헤더로는 cv::resize(dsize) 가 깨진다.
+  # AI-G 와 같은 버전의 소스 헤더를 앞에 둔다. (빌드 때 생기는 opencv_modules.hpp 등은 D3-G 것을 쓴다)
+  if(NOT AIG_OPENCV_SRC)
+    message(FATAL_ERROR "AIG_LIB_DIR 를 쓰면 AIG_OPENCV_SRC(AI-G 와 같은 버전 OpenCV 소스) 도 지정")
+  endif()
+  target_include_directories(topst BEFORE PRIVATE
+    ${AIG_OPENCV_SRC}/modules/core/include
+    ${AIG_OPENCV_SRC}/modules/imgproc/include
+    ${AIG_OPENCV_SRC}/modules/imgcodecs/include)
+  set_target_properties(topst PROPERTIES BUILD_RPATH "\$ORIGIN")
+else()
+  get_filename_component(ONNXRUNTIME_LIB_DIR ${ONNXRUNTIME_LIB} DIRECTORY)
+  set_target_properties(topst PROPERTIES BUILD_RPATH ${ONNXRUNTIME_LIB_DIR})
+endif()
 
 # 구버전 GCC(<9)는 std::filesystem 별도 링크 필요
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9)

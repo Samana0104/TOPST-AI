@@ -5,6 +5,7 @@
 #   make build      C++ 빌드 (onnxruntime aarch64 자동 다운로드)
 #   make run-cpp    C++ 추론
 #   make compare    Python / C++ 결과 비교
+#   make build-aig  AI-G 용 C++ 빌드 -> dist-aig/ (PC 의 run.bat deploy 가 부르고 AI-G 로 보낸다)
 #   make clean      빌드/출력 삭제   (distclean: .venv, onnxruntime 까지)
 #
 # 옵션: make run BOARD=d3-g IMAGE=samples/test.jpg
@@ -27,10 +28,10 @@ BUILD := cpp/build
 EXE   := $(BUILD)/topst
 STEM   = $(basename $(notdir $(IMAGE)))
 
-.PHONY: help deps install run build run-cpp compare clean distclean
+.PHONY: help deps install run build run-cpp compare build-aig clean distclean
 
 help:
-	@sed -n '2,9p' Makefile
+	@sed -n '2,10p' Makefile
 
 deps:
 	sudo apt-get update
@@ -64,6 +65,30 @@ build: $(ORT_DIR)
 run-cpp: build
 	./$(EXE) --board $(BOARD) --image $(IMAGE)
 
+# ---- AI-G 용 빌드 ----
+# AI-G 는 make·gcc 가 없어서 같은 aarch64·glibc 인 D3-G 에서 빌드한다.
+# aig-libs/ 는 AI-G 의 OpenCV .so 와 그 의존성 (run.bat deploy 가 AI-G 에서 복사해 둔다)
+AIG_LIBS  := third_party/aig-libs
+AIG_BUILD := cpp/build-aig
+AIG_DIST  := dist-aig
+# AI-G OpenCV 와 같은 버전의 헤더 (4.5.4 와 4.5.5 는 cv::Size 등을 넘기는 방식이 달라 D3-G 헤더를 못 쓴다)
+AIG_CV_VERSION := 4.5.5
+AIG_CV_SRC     := third_party/opencv-$(AIG_CV_VERSION)
+AIG_CV_URL     := https://github.com/opencv/opencv/archive/refs/tags/$(AIG_CV_VERSION).tar.gz
+
+$(AIG_CV_SRC):
+	mkdir -p third_party
+	curl -fL $(AIG_CV_URL) | tar -xz -C third_party $(foreach m,core imgproc imgcodecs,opencv-$(AIG_CV_VERSION)/modules/$(m)/include)
+
+build-aig: $(ORT_DIR) $(AIG_CV_SRC)
+	@test -f $(AIG_LIBS)/libopencv_core.so.405 || { echo "$(AIG_LIBS) 없음: PC 에서 run.bat deploy 로 실행"; exit 1; }
+	cmake -S cpp -B $(AIG_BUILD) -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=$(abspath $(ORT_DIR)) -DAIG_LIB_DIR=$(abspath $(AIG_LIBS)) -DAIG_OPENCV_SRC=$(abspath $(AIG_CV_SRC))
+	cmake --build $(AIG_BUILD) -j$$(nproc)
+	rm -rf $(AIG_DIST)
+	mkdir -p $(AIG_DIST)
+	cp $(AIG_BUILD)/topst $(AIG_DIST)/
+	cp -L $(ORT_DIR)/lib/libonnxruntime.so.1 $(AIG_DIST)/
+
 # ---- 비교 ----
 compare: $(STAMP) build
 	$(BIN)/python python/main.py --board $(BOARD) --image $(IMAGE) --dump
@@ -71,7 +96,7 @@ compare: $(STAMP) build
 	$(BIN)/python python/compare.py $(STEM)
 
 clean:
-	rm -rf $(BUILD) outputs
+	rm -rf $(BUILD) $(AIG_BUILD) $(AIG_DIST) outputs
 	find . -name __pycache__ -type d -prune -exec rm -rf {} +
 
 distclean: clean

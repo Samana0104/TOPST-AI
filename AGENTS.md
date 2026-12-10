@@ -11,6 +11,7 @@
 - 영상 전송: Pi 가 JPEG 프레임을 MQTT 토픽 `topst/camera/frame` 으로 publish, D3-G 의 mosquitto 브로커를 거쳐 D3-G 서버가 subscribe.
   토픽 이름은 `Raspberry/main.py` 와 `D3G/server/app.py` 의 `FRAME_TOPIC` 이 같아야 한다.
 - 코드 배포: D3-G 는 `git pull`. AI-G 는 git 이 없어서 `Window/run.bat deploy` 로 TOPST 코드와 모델을 tar/scp 전송한다.
+  AI-G 실행 파일은 deploy 가 D3-G 에서 `make build-aig` 로 빌드해(**push 된 코드 기준**) 같이 보낸다. AI-G 에서는 `TOPST/run.sh` 로 실행.
 - 사용자와의 설명 및 주석은 한국어를 기본으로 하고, 코드 식별자는 영어로 작성한다.
 
 ## 실행 환경
@@ -25,7 +26,11 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 
 - 보드 접속은 `topst@<IP>`, PC 의 SSH 키로 비밀번호 없이 된다. **비밀번호를 파일·커밋·로그에 넣지 않는다.**
 - 보드에 apt 설치 등 시스템 변경은 사용자에게 먼저 묻는다.
-- AI-G 에서 돌릴 코드는 C++ 뿐이다. PC 에서 크로스 컴파일(Telechips SDK)해 보낸다. AI-G 에서 Python 확인은 할 수 없다.
+- AI-G 에서 돌릴 코드는 C++ 뿐이다. AI-G 에서 Python 확인은 할 수 없다.
+  D3-G 와 aarch64·glibc 2.35·gcc 11 이 같아서 D3-G 에서 빌드해 보낸다. 단 OpenCV 는 AI-G 가 4.5.5(D3-G 4.5.4)이고
+  `cv::Size` 등을 넘기는 ABI 가 달라서, AI-G 의 `.so` 와 4.5.5 헤더로 링크한다 (`make build-aig` 가 처리).
+- AI-G 에서 onnxruntime 을 4 스레드로 돌리면 segfault, 3 스레드 반복 실행 중 보드가 재부팅됐다. CPU 확인은 `boards/ai-g-cpu.json`(1 스레드).
+- AI-G 의 NPU 는 `libtcndnpu.so`, `/dev/npu0`, 모델은 폴더(`net.so`, `npu_cmd.bin`, `quantized_network.bin`). 헤더·모델 변환기(Telechips SDK) 는 아직 없다.
 
 ## 폴더 구조
 | 경로 | 내용 | 수정 |
@@ -36,7 +41,9 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `TOPST/boards/*.json` | 보드별 설정 (전처리 값, 모델 경로, 백엔드). Python·C++ 공용 | 자유 |
 | `TOPST/python/` | 보드 추론 — 빠른 확인용 (`main.py`, `compare.py`, `config/`, `pre/`, `post/`, `backend/`) | 자유 |
 | `TOPST/cpp/` | 보드 추론 — 배포용 (`main.cpp`, 모듈마다 `inc/` + `src/`) | 자유 |
-| `TOPST/Makefile` | D3-G 용: `install` / `run` / `build` / `run-cpp` / `compare` | 자유 |
+| `TOPST/Makefile` | D3-G 용: `install` / `run` / `build` / `run-cpp` / `compare` / `build-aig`(AI-G 용 빌드) | 자유 |
+| `TOPST/run.sh` | AI-G 용 실행 (`./run.sh [board] [image]`). make 가 없어서 대신 쓴다 | 자유 |
+| `TOPST/bin/`, `dist-aig/`, `cpp/build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
 | `TOPST/models/`, `outputs/`, `cpp/build/`, `.venv/`, `third_party/` | 받은 모델, 비교 덤프, 빌드 산출물, 가상환경, onnxruntime | 커밋하지 않는다 |
 | `Raspberry/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, `make run`) | 자유 |
 | `D3G/` | 서버: MQTT 로 프레임 수신, 웹 제공(`/`, `/stream`, `/frame.jpg`), 추론 결과 저장(`/results`). FastAPI + SQLite, `make deps` / `make run` | 자유 |
