@@ -75,9 +75,14 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_L
 endif()
 
 # ---- NPU (AI-G) ----
-option(TOPST_WITH_NPU "AI-G NPU SDK 연동" OFF)
+# 헤더: github.com/topst-development/libtc-ndnpu 의 lib/include. 라이브러리: AI-G 의 /usr/lib/libtcndnpu.so.1
+option(TOPST_WITH_NPU "AI-G NPU 연동 (AIG_LIB_DIR 필요)" OFF)
+set(NPU_INCLUDE_DIR "" CACHE PATH "libtc-ndnpu 헤더 폴더 (npu_api.h)")
 if(TOPST_WITH_NPU)
-  # TODO: NPU SDK include/lib 연결
-  # target_include_directories(topst PRIVATE <SDK>/include)
-  # target_link_libraries(topst PRIVATE <SDK lib>)
+  if(NOT AIG_LIB_DIR OR NOT EXISTS ${NPU_INCLUDE_DIR}/npu_api.h)
+    message(FATAL_ERROR "TOPST_WITH_NPU 는 AIG_LIB_DIR 와 NPU_INCLUDE_DIR(npu_api.h) 가 필요")
+  endif()
+  target_compile_definitions(topst PRIVATE TOPST_WITH_NPU)
+  target_include_directories(topst PRIVATE ${NPU_INCLUDE_DIR})
+  target_link_libraries(topst PRIVATE ${AIG_LIB_DIR}/libtcndnpu.so.1)
 endif()

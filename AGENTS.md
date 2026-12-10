@@ -30,7 +30,10 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
   D3-G 와 aarch64·glibc 2.35·gcc 11 이 같아서 D3-G 에서 빌드해 보낸다. 단 OpenCV 는 AI-G 가 4.5.5(D3-G 4.5.4)이고
   `cv::Size` 등을 넘기는 ABI 가 달라서, AI-G 의 `.so` 와 4.5.5 헤더로 링크한다 (`make build-aig` 가 처리).
 - AI-G 에서 onnxruntime 을 4 스레드로 돌리면 segfault, 3 스레드 반복 실행 중 보드가 재부팅됐다. CPU 확인은 `boards/ai-g-cpu.json`(1 스레드).
-- AI-G 의 NPU 는 `libtcndnpu.so`, `/dev/npu0`, 모델은 폴더(`net.so`, `npu_cmd.bin`, `quantized_network.bin`). 헤더·모델 변환기(Telechips SDK) 는 아직 없다.
+- AI-G 의 NPU 는 `libtcndnpu.so`, `/dev/npu0`, 모델은 폴더(`net.so`, `npu_cmd.bin`, `quantized_network.bin`).
+  헤더는 공식 `topst-development/libtc-ndnpu` 를 `make build-aig` 가 받는다. 입력은 RGB HWC uint8 (`boards/ai-g.json` 은 NHWC, scale 1).
+  `/dev/npu*` 는 AI-G 의 udev 규칙(`/etc/udev/rules.d/60-npu.rules`)으로 video 그룹이 쓴다.
+  onnx → NPU 모델 변환기(TOPST AI-G NPU Toolkit) 는 아직 없다. 재배포 금지라 커밋하지 않는다.
 
 ## 폴더 구조
 | 경로 | 내용 | 수정 |

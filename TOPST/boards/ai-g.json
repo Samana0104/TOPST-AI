@@ -1,17 +1,17 @@
 {
   "board": "ai-g",
   "backend": "npu",
-  "model": "models/model_npu.bin",
-  "note": "model 경로/확장자는 NPU SDK 변환 결과에 맞게 수정",
-  "num_threads": 4,
+  "model": "/usr/share/yolov8s_quantized",
+  "note": "shortcut: 보드에 들어 있는 YOLOv8s(COCO) NPU 모델, 우리 모델을 NPU 변환하면 models/<폴더> 로 바꾼다. NPU 입력은 RGB HWC uint8 이라 NHWC, scale 1",
+  "num_threads": 1,
 
   "input_width": 640,
   "input_height": 640,
-  "layout": "NCHW",
+  "layout": "NHWC",
   "color": "RGB",
   "letterbox": 1,
   "pad_value": 114,
-  "scale": 0.00392156862745098,
+  "scale": 1.0,
   "mean": [0.0, 0.0, 0.0],
   "std": [1.0, 1.0, 1.0]
 }

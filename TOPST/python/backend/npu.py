@@ -1,6 +1,6 @@
-"""AI-G: NPU 추론. SDK 확인 후 채울 것.
+"""AI-G: NPU 추론은 C++(cpp/backend/src/npu_backend.cpp) 로만 한다.
 
-SDK에 Python 바인딩이 없으면 AI-G는 C++(cpp/backend/src/npu_backend.cpp)로만 돌리고,
+AI-G 에는 Python 이 없고 NPU 라이브러리(libtcndnpu)에 Python 바인딩도 없다.
 Python 확인은 같은 onnx 모델로 backend=cpu 로 한다.
 """
 import numpy as np
@@ -10,9 +10,7 @@ from config import Config
 
 class NpuBackend:
     def __init__(self, cfg: Config):
-        # TODO: NPU SDK 초기화 + cfg.model 로드
-        raise NotImplementedError("NPU backend 미구현: AI-G NPU SDK 연동 필요")
+        raise NotImplementedError("NPU 는 AI-G 의 C++ 실행 파일로만 돈다 (run.sh)")
 
     def run(self, x: np.ndarray) -> list:
-        # TODO: 입력 x(float32, cfg.layout) 를 NPU 입력 형식(양자화 등)에 맞게 넣고 출력 받기
         raise NotImplementedError

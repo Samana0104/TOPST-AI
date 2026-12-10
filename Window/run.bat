@@ -237,10 +237,11 @@ set "D3G=%BOARD_USER%@%D3G_HOST%"
 set "AIG=%BOARD_USER%@%AIG_HOST%"
 set "AIG_LIBS=%REMOTE_ROOT%/TOPST/third_party/aig-libs"
 rem first time only: link against AI-G's own OpenCV (+ its deps), D3-G's OpenCV is a different version
-ssh %SSH_OPTS% -o BatchMode=yes %D3G% "test -f %AIG_LIBS%/liblzma.so.5" >nul 2>&1 && goto :aig_build_make
+rem the last file of the list below marks a complete copy
+ssh %SSH_OPTS% -o BatchMode=yes %D3G% "test -f %AIG_LIBS%/libtcndnpu.so.1" >nul 2>&1 && goto :aig_build_make
 echo === copy AI-G OpenCV libs -^> d3-g ^(first time^)
 %RUN% ssh %SSH_OPTS% %D3G% "mkdir -p %AIG_LIBS%" || exit /b 1
-%RUN% scp %SSH_OPTS% -3 %AIG%:/usr/lib/libopencv_core.so.405 %AIG%:/usr/lib/libopencv_imgproc.so.405 %AIG%:/usr/lib/libopencv_imgcodecs.so.405 %AIG%:/lib/libz.so.1 %AIG%:/usr/lib/libtbb.so.12 %AIG%:/usr/lib/libjpeg.so.62 %AIG%:/usr/lib/libwebp.so.7 %AIG%:/usr/lib/libpng16.so.16 %AIG%:/usr/lib/libtiff.so.5 %AIG%:/usr/lib/liblzma.so.5 %D3G%:%AIG_LIBS%/ || exit /b 1
+%RUN% scp %SSH_OPTS% -3 %AIG%:/usr/lib/libopencv_core.so.405 %AIG%:/usr/lib/libopencv_imgproc.so.405 %AIG%:/usr/lib/libopencv_imgcodecs.so.405 %AIG%:/lib/libz.so.1 %AIG%:/usr/lib/libtbb.so.12 %AIG%:/usr/lib/libjpeg.so.62 %AIG%:/usr/lib/libwebp.so.7 %AIG%:/usr/lib/libpng16.so.16 %AIG%:/usr/lib/libtiff.so.5 %AIG%:/usr/lib/liblzma.so.5 %AIG%:/usr/lib/libtcndnpu.so.1 %D3G%:%AIG_LIBS%/ || exit /b 1
 :aig_build_make
 echo === build AI-G binary on d3-g (%D3G_HOST%) - pushed code only (git pull)
 %RUN% ssh %SSH_OPTS% %D3G% "cd %REMOTE_ROOT% && git pull --ff-only && make -C TOPST build-aig" || exit /b 1

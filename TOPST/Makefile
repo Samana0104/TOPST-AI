@@ -80,9 +80,19 @@ $(AIG_CV_SRC):
 	mkdir -p third_party
 	curl -fL $(AIG_CV_URL) | tar -xz -C third_party $(foreach m,core imgproc imgcodecs,opencv-$(AIG_CV_VERSION)/modules/$(m)/include)
 
-build-aig: $(ORT_DIR) $(AIG_CV_SRC)
-	@test -f $(AIG_LIBS)/libopencv_core.so.405 || { echo "$(AIG_LIBS) 없음: PC 에서 run.bat deploy 로 실행"; exit 1; }
-	cmake -S cpp -B $(AIG_BUILD) -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=$(abspath $(ORT_DIR)) -DAIG_LIB_DIR=$(abspath $(AIG_LIBS)) -DAIG_OPENCV_SRC=$(abspath $(AIG_CV_SRC))
+# NPU 헤더 (Telechips 공식 libtc-ndnpu). 커밋을 고정해 AI-G 의 libtcndnpu.so.1 과 맞춘다
+NPU_REV := 7440fceca893fe2a75c4c6e2e4718f524a117706
+NPU_SRC := third_party/libtc-ndnpu-$(NPU_REV)
+NPU_URL := https://github.com/topst-development/libtc-ndnpu/archive/$(NPU_REV).tar.gz
+
+$(NPU_SRC):
+	mkdir -p third_party
+	curl -fL $(NPU_URL) | tar -xz -C third_party libtc-ndnpu-$(NPU_REV)/lib/include
+
+build-aig: $(ORT_DIR) $(AIG_CV_SRC) $(NPU_SRC)
+	@test -f $(AIG_LIBS)/libtcndnpu.so.1 || { echo "$(AIG_LIBS) 없음: PC 에서 run.bat deploy 로 실행"; exit 1; }
+	cmake -S cpp -B $(AIG_BUILD) -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=$(abspath $(ORT_DIR)) -DAIG_LIB_DIR=$(abspath $(AIG_LIBS)) -DAIG_OPENCV_SRC=$(abspath $(AIG_CV_SRC)) \
+		-DTOPST_WITH_NPU=ON -DNPU_INCLUDE_DIR=$(abspath $(NPU_SRC))/lib/include
 	cmake --build $(AIG_BUILD) -j$$(nproc)
 	rm -rf $(AIG_DIST)
 	mkdir -p $(AIG_DIST)
