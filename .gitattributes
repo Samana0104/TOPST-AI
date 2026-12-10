@@ -1,0 +1,4 @@
+# Pi/보드(리눅스)에서 깨지지 않도록 LF 고정
+Makefile text eol=lf
+*.mk     text eol=lf
+*.sh     text eol=lf
