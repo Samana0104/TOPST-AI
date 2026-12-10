@@ -4,7 +4,7 @@ rem   Double-click   -> menu
 rem   run.bat setup                                   venv + libraries + SSH key on boards
 rem   run.bat train  --data datasets\mydata\data.yaml [--epochs 100 ...]
 rem   run.bat export [--weights runs\exp\weights\best.pt]   (default: latest best.pt)
-rem   run.bat deploy                                  TOPST code + model + binary -> AI-G (scp; AI-G has no git)
+rem   run.bat deploy                                  run.sh + boards + model + binary -> AI-G (scp; AI-G has no git)
 rem   set DRYRUN=1   -> deploy prints ssh/scp commands only
 rem   D3-G gets code with git pull, so deploy does not send code to D3-G.
 rem   AI-G has no compiler: deploy builds the AI-G binary on D3-G (same aarch64 / glibc) from PUSHED code.
@@ -68,7 +68,7 @@ echo ================ TOPST ================
 echo   1. setup        venv + libraries + SSH key
 echo   2. train
 echo   3. export       latest best.pt -^> export\model.onnx
-echo   4. deploy       TOPST code + model + binary -^> AI-G
+echo   4. deploy       binary + model + run.sh -^> AI-G
 echo   0. exit
 echo =======================================
 set "SEL="
@@ -193,9 +193,9 @@ if defined ARG1 if /i not "%ARG1%"=="ai-g" (
     exit /b 2
 )
 call :aig_build || goto :deploy_fail
-echo === pack TOPST code
+echo === pack run files (AI-G only runs bin/topst: no make, python or compiler there)
 if exist "%PKG%" del "%PKG%"
-"%TAR%" -czf "%PKG%" --exclude=TOPST/models --exclude=TOPST/outputs --exclude=TOPST/cpp/build --exclude=TOPST/cpp/build-aig --exclude=TOPST/dist-aig --exclude=TOPST/bin --exclude=__pycache__ --exclude=TOPST/.venv --exclude=TOPST/third_party -C .. TOPST
+"%TAR%" -czf "%PKG%" -C .. TOPST/run.sh TOPST/boards TOPST/samples
 if errorlevel 1 goto :deploy_fail
 call :send %AIG_HOST% || goto :deploy_fail
 del "%PKG%"
@@ -210,8 +210,10 @@ rem ---- :send <host> ----
 :send
 echo === ai-g (%1)
 %RUN% scp %SSH_OPTS% "%PKG%" %BOARD_USER%@%1:/tmp/topst-deploy.tgz || exit /b 1
-%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %REMOTE_ROOT%/TOPST/models %REMOTE_ROOT%/TOPST/bin" || exit /b 1
-echo   code  -^> ~/%REMOTE_ROOT%/TOPST
+rem also remove what older deploys sent (sources unusable on AI-G)
+set "OLD=%REMOTE_ROOT%/TOPST"
+%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/Makefile %OLD%/README.md %OLD%/cpp %OLD%/python && mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %OLD%/models %OLD%/bin" || exit /b 1
+echo   files -^> ~/%REMOTE_ROOT%/TOPST  ^(run.sh, boards, samples^)
 rem -3: copy D3-G -> AI-G through this PC (the boards have no keys to each other)
 set "DIST=%BOARD_USER%@%D3G_HOST%:%REMOTE_ROOT%/TOPST/dist-aig"
 %RUN% scp %SSH_OPTS% -3 %DIST%/topst %DIST%/libonnxruntime.so.1 %BOARD_USER%@%1:%REMOTE_ROOT%/TOPST/bin/ || exit /b 1

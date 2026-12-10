@@ -10,7 +10,8 @@
   ```
 - 영상 전송: Pi 가 JPEG 프레임을 MQTT 토픽 `topst/camera/frame` 으로 publish, D3-G 의 mosquitto 브로커를 거쳐 D3-G 서버가 subscribe.
   토픽 이름은 `Raspberry/main.py` 와 `D3G/server/app.py` 의 `FRAME_TOPIC` 이 같아야 한다.
-- 코드 배포: D3-G 는 `git pull`. AI-G 는 git 이 없어서 `Window/run.bat deploy` 로 TOPST 코드와 모델을 tar/scp 전송한다.
+- 코드 배포: D3-G 는 `git pull`. AI-G 는 git 이 없어서 `Window/run.bat deploy` 로 실행에 필요한 것만 tar/scp 전송한다.
+  (`run.sh`, `boards/`, `samples/`, `models/`, `bin/`. 소스·Makefile·python 은 AI-G 에서 못 쓰므로 보내지 않는다)
   AI-G 실행 파일은 deploy 가 D3-G 에서 `make build-aig` 로 빌드해(**push 된 코드 기준**) 같이 보낸다. AI-G 에서는 `TOPST/run.sh` 로 실행.
 - 사용자와의 설명 및 주석은 한국어를 기본으로 하고, 코드 식별자는 영어로 작성한다.
 
