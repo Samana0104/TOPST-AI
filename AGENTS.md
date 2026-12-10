@@ -13,6 +13,8 @@
 - 코드 배포: D3-G 는 `git pull`. AI-G 는 git 이 없어서 `Window/run.bat deploy` 로 실행에 필요한 것만 tar/scp 전송한다.
   (`run.sh`, `boards/`, `samples/`, `models/`, `bin/`. 소스·Makefile·python 은 AI-G 에서 못 쓰므로 보내지 않는다)
   AI-G 실행 파일은 deploy 가 D3-G 에서 `make build-aig` 로 빌드해(**push 된 코드 기준**) 같이 보낸다. AI-G 에서는 `TOPST/run.sh` 로 실행.
+  deploy 는 AI-G 의 기존 `models/` 를 `models.prev/` 로 복사해 두고 덮어쓴다 (한 단계 이전 것만 남는다).
+- 모델 흐름: `run.bat train` → `export`(`export/model.onnx`) → `convert`(`export/npu/`) → `deploy`(AI-G `models/npu/`).
 - 사용자와의 설명 및 주석은 한국어를 기본으로 하고, 코드 식별자는 영어로 작성한다.
 
 ## 실행 환경
@@ -34,14 +36,17 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 - AI-G 의 NPU 는 `libtcndnpu.so`, `/dev/npu0`, 모델은 폴더(`net.so`, `npu_cmd.bin`, `quantized_network.bin`).
   헤더는 공식 `topst-development/libtc-ndnpu` 를 `make build-aig` 가 받는다. 입력은 RGB HWC uint8 (`boards/ai-g.json` 은 NHWC, scale 1).
   `/dev/npu*` 는 AI-G 의 udev 규칙(`/etc/udev/rules.d/60-npu.rules`)으로 video 그룹이 쓴다.
-  onnx → NPU 모델 변환기(TOPST AI-G NPU Toolkit) 는 아직 없다. 재배포 금지라 커밋하지 않는다.
+- onnx → NPU 변환은 TOPST AI-G NPU Toolkit(ENLIGHT SDK 0.9.9, Python 3.8). 재배포 금지라 커밋하지 않고
+  `run.bat convert` 가 처음 실행 때 `Window/toolkit/` 에 툴킷과 Python 3.8(embeddable, torch 1.12)을 받는다.
+  `Window/convert.py` 는 이 3.8 로 돌므로 3.8 문법만 쓴다. net.so(aarch64)는 D3-G 에서 gcc 로 빌드한다.
+  **YOLO11 은 변환 불가**(C2PSA 의 MatMul 미지원). YOLOv8 Detect 헤드만 확인했다. 클래스 번호는 1 부터.
 
 ## 폴더 구조
 | 경로 | 내용 | 수정 |
 | --- | --- | --- |
-| `Window/run.bat` | 학습 PC 진입점: `setup` / `train` / `export` / `deploy`(AI-G 로 전송) (더블클릭 시 메뉴). 보드 IP·계정 설정 포함 | 자유 |
-| `Window/train.py`, `Window/export.py` | YOLO 학습, `best.pt` → `export/model.onnx` | 자유 |
-| `Window/datasets/`, `runs/`, `export/`, `.venv/` | 데이터셋, 학습 결과, 보드로 보낼 모델, 가상환경 | 커밋하지 않는다 |
+| `Window/run.bat` | 학습 PC 진입점: `setup` / `train` / `export` / `convert`(NPU 변환) / `deploy`(AI-G 로 전송) (더블클릭 시 메뉴). 보드 IP·계정 설정 포함 | 자유 |
+| `Window/train.py`, `Window/export.py`, `Window/convert.py` | YOLO 학습, `best.pt` → `export/model.onnx` → `export/npu/` | 자유 |
+| `Window/datasets/`, `runs/`, `export/`, `.venv/`, `toolkit/` | 데이터셋, 학습 결과, 보드로 보낼 모델, 가상환경, NPU 툴킷 | 커밋하지 않는다 |
 | `TOPST/boards/*.json` | 보드별 설정 (전처리 값, 모델 경로, 백엔드). Python·C++ 공용 | 자유 |
 | `TOPST/python/` | 보드 추론 — 빠른 확인용 (`main.py`, `compare.py`, `config/`, `pre/`, `post/`, `backend/`) | 자유 |
 | `TOPST/cpp/` | 보드 추론 — 배포용 (`main.cpp`, 모듈마다 `inc/` + `src/`) | 자유 |

@@ -16,3 +16,6 @@ export/
 # 빌드 결과물
 build/
 dist/
+
+# TOPST AI-G NPU Toolkit (재배포 금지 라이선스, run.bat convert 가 처음에 받는다)
+toolkit/

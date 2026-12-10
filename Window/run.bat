@@ -4,7 +4,10 @@ rem   Double-click   -> menu
 rem   run.bat setup                                   venv + libraries + SSH key on boards
 rem   run.bat train  --data datasets\mydata\data.yaml [--epochs 100 ...]
 rem   run.bat export [--weights runs\exp\weights\best.pt]   (default: latest best.pt)
+rem   run.bat convert [--calib datasets\mydata\images\train]   export\model.onnx -> export\npu (AI-G NPU model)
+rem                                                   first run downloads the NPU toolkit + Python 3.8 (~1 GB)
 rem   run.bat deploy                                  run.sh + boards + model + binary -> AI-G (scp; AI-G has no git)
+rem                                                   old AI-G models\ is kept as models.prev\
 rem   set DRYRUN=1   -> deploy prints ssh/scp commands only
 rem   D3-G gets code with git pull, so deploy does not send code to D3-G.
 rem   AI-G has no compiler: deploy builds the AI-G binary on D3-G (same aarch64 / glibc) from PUSHED code.
@@ -24,7 +27,11 @@ rem check https://download.pytorch.org/whl/ for other CUDA versions (cu130, cu12
 set "TORCH_CUDA=cu132"
 
 set "ONNX=export\model.onnx"
-set "NPU=export\model_npu.bin"
+set "NPU=export\npu"
+rem TOPST AI-G NPU Toolkit: redistribution not allowed, so it is downloaded, never committed (toolkit\ is gitignored)
+set "TOOLKIT_URL=https://topst-downloads.s3.ap-northeast-2.amazonaws.com/Education/Motrex/tc-nn-toolkit.zip"
+set "PY38_URL=https://www.python.org/ftp/python/3.8.10/python-3.8.10-embed-amd64.zip"
+set "TPY=toolkit\python38\python.exe"
 set "PKG=%TEMP%\topst-deploy.tgz"
 set "TAR=%SystemRoot%\System32\tar.exe"
 set "SSH_OPTS=-o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new"
@@ -55,6 +62,7 @@ goto :collect
 if /i "%CMD%"=="setup"  call :setup  & goto :end
 if /i "%CMD%"=="train"  call :train  & goto :end
 if /i "%CMD%"=="export" call :export & goto :end
+if /i "%CMD%"=="convert" call :convert & goto :end
 if /i "%CMD%"=="deploy" call :deploy & goto :end
 call :usage
 exit /b 2
@@ -68,7 +76,8 @@ echo ================ TOPST ================
 echo   1. setup        venv + libraries + SSH key
 echo   2. train
 echo   3. export       latest best.pt -^> export\model.onnx
-echo   4. deploy       binary + model + run.sh -^> AI-G
+echo   4. convert      export\model.onnx -^> export\npu  ^(AI-G NPU^)
+echo   5. deploy       binary + model + run.sh -^> AI-G
 echo   0. exit
 echo =======================================
 set "SEL="
@@ -86,7 +95,8 @@ if "%SEL%"=="0" exit /b 0
 if "%SEL%"=="1" (call :setup & goto :menu_done)
 if "%SEL%"=="2" (call :menu_train & goto :menu_done)
 if "%SEL%"=="3" (call :export & goto :menu_done)
-if "%SEL%"=="4" (call :deploy & goto :menu_done)
+if "%SEL%"=="4" (call :convert & goto :menu_done)
+if "%SEL%"=="5" (call :deploy & goto :menu_done)
 echo invalid: %SEL%
 goto :menu
 :menu_done
@@ -179,6 +189,52 @@ if errorlevel 1 (
 )
 exit /b 0
 
+rem ================= convert (AI-G NPU) =================
+:convert
+call :toolkit || exit /b 1
+"%TPY%" convert.py --d3g %BOARD_USER%@%D3G_HOST% %ARGS%
+if errorlevel 1 (
+    echo [FAIL] convert failed
+    exit /b 1
+)
+exit /b 0
+
+rem ---- :toolkit  NPU toolkit needs Python 3.8 + torch 1.12: separate embeddable Python, not .venv ----
+:toolkit
+if not exist toolkit mkdir toolkit
+if exist "toolkit\tc-nn-toolkit\EnlightSDK" goto :toolkit_py
+echo === download TOPST AI-G NPU Toolkit
+curl -fL -o toolkit\tc-nn-toolkit.zip "%TOOLKIT_URL%" || goto :toolkit_fail
+"%TAR%" -xf toolkit\tc-nn-toolkit.zip -C toolkit || goto :toolkit_fail
+del toolkit\tc-nn-toolkit.zip
+:toolkit_py
+rem installed = python runs and the packages import (a broken half install is retried)
+if exist "%TPY%" "%TPY%" -c "import onnx, torch" >nul 2>&1 && exit /b 0
+echo === install Python 3.8 + toolkit packages into toolkit\python38
+if not exist "%TPY%" (
+    curl -fL -o toolkit\py38.zip "%PY38_URL%" || goto :toolkit_fail
+    mkdir toolkit\python38
+    "%TAR%" -xf toolkit\py38.zip -C toolkit\python38 || goto :toolkit_fail
+    del toolkit\py38.zip
+)
+rem embeddable Python reads sys.path only from this file: add site-packages and the toolkit SDK
+(
+    echo python38.zip
+    echo .
+    echo Lib\site-packages
+    echo ..\tc-nn-toolkit\EnlightSDK
+    echo import site
+) > toolkit\python38\python38._pth
+"%TPY%" -m pip --version >nul 2>&1 && goto :toolkit_pkgs
+curl -fL -o toolkit\python38\get-pip.py https://bootstrap.pypa.io/pip/3.8/get-pip.py || goto :toolkit_fail
+"%TPY%" toolkit\python38\get-pip.py --no-warn-script-location || goto :toolkit_fail
+:toolkit_pkgs
+"%TPY%" -m pip install --no-warn-script-location -r toolkit\tc-nn-toolkit\requirements.txt torch==1.12.0 torchvision==0.13.0 onnx==1.12.0 || goto :toolkit_fail
+exit /b 0
+:toolkit_fail
+echo [FAIL] toolkit install failed
+exit /b 1
+
 :need_venv
 if exist "%VPY%" exit /b 0
 where "%VPY%" >nul 2>&1 && exit /b 0
@@ -212,8 +268,8 @@ echo === ai-g (%1)
 %RUN% scp %SSH_OPTS% "%PKG%" %BOARD_USER%@%1:/tmp/topst-deploy.tgz || exit /b 1
 rem also remove what older deploys sent (sources unusable on AI-G)
 set "OLD=%REMOTE_ROOT%/TOPST"
-%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/Makefile %OLD%/README.md %OLD%/cpp %OLD%/python && mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %OLD%/models %OLD%/bin" || exit /b 1
-echo   files -^> ~/%REMOTE_ROOT%/TOPST  ^(run.sh, boards, samples^)
+%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/Makefile %OLD%/README.md %OLD%/cpp %OLD%/python && if [ -d %OLD%/models ]; then rm -rf %OLD%/models.prev && cp -a %OLD%/models %OLD%/models.prev; fi && mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %OLD%/models %OLD%/bin" || exit /b 1
+echo   files -^> ~/%REMOTE_ROOT%/TOPST  ^(run.sh, boards, samples^), old models -^> models.prev
 rem -3: copy D3-G -> AI-G through this PC (the boards have no keys to each other)
 set "DIST=%BOARD_USER%@%D3G_HOST%:%REMOTE_ROOT%/TOPST/dist-aig"
 %RUN% scp %SSH_OPTS% -3 %DIST%/topst %DIST%/libonnxruntime.so.1 %BOARD_USER%@%1:%REMOTE_ROOT%/TOPST/bin/ || exit /b 1
@@ -225,12 +281,15 @@ if exist "%ONNX%" (
 ) else (
     echo [WARN] %ONNX% not found - model not sent ^(run export first^)
 )
-if exist "%NPU%" (
-    %RUN% scp %SSH_OPTS% "%NPU%" %BOARD_USER%@%1:%REMOTE_ROOT%/TOPST/models/ || exit /b 1
-    echo   model -^> ~/%REMOTE_ROOT%/TOPST/models/model_npu.bin
+if exist "%NPU%\net.so" (
+    %RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/models/npu" || exit /b 1
+    %RUN% scp %SSH_OPTS% -r "%NPU%" %BOARD_USER%@%1:%OLD%/models/ || exit /b 1
+    echo   model -^> ~/%OLD%/models/npu
 ) else (
-    echo [WARN] %NPU% not found - NPU model not sent
+    echo [WARN] %NPU%\net.so not found - NPU model not sent ^(run convert first^)
 )
+rem the AI-G has rebooted under load before: flush the copied files to disk
+%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 sync
 exit /b 0
 
 rem ---- :aig_build  AI-G binary built on D3-G -> D3-G ~/TOPST-AI/TOPST/dist-aig ----
@@ -255,5 +314,6 @@ echo usage: run.bat                       ^(menu^)
 echo        run.bat setup
 echo        run.bat train  --data datasets\mydata\data.yaml [options]
 echo        run.bat export [--weights runs\exp\weights\best.pt]
+echo        run.bat convert [--calib datasets\mydata\images\train]
 echo        run.bat deploy                    ^(AI-G^)
 exit /b 0

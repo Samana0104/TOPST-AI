@@ -38,8 +38,7 @@ def main() -> None:
     dst = EXPORT_DIR / "model.onnx"
     shutil.copy(out, dst)
     print(f"\n[OK] {dst}")
-    # TODO: AI-G 용 NPU 변환 (TOPST AI-G NPU Toolkit) -> net.so, npu_cmd.bin, quantized_network.bin 폴더
-    print("다음: NPU 변환 후 run.bat deploy   (AI-G 로 전송)")
+    print("다음: run.bat convert   (AI-G NPU 모델로 변환) -> run.bat deploy")
 
 
 if __name__ == "__main__":
