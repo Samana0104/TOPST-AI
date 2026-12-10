@@ -1,7 +1,7 @@
-#include "pre.hpp"
+#include "pre.h"
 
 #include <algorithm>
-#include <opencv2/imgproc.hpp>
+#include <opencv2/imgproc.h>
 
 Tensor preprocess(const cv::Mat& bgr, const Config& cfg) {
     const int W = cfg.input_width, H = cfg.input_height;

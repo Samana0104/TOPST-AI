@@ -2,8 +2,8 @@
 #include <memory>
 #include <vector>
 
-#include "config.hpp"
-#include "tensor.hpp"
+#include "config.h"
+#include "tensor.h"
 
 class Backend {
 public:

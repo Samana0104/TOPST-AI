@@ -1,4 +1,4 @@
-#include "post.hpp"
+#include "post.h"
 
 #include <fstream>
 #include <iostream>

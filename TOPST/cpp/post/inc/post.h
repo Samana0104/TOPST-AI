@@ -4,8 +4,8 @@
 #include <utility>
 #include <vector>
 
-#include "config.hpp"
-#include "tensor.hpp"
+#include "config.h"
+#include "tensor.h"
 
 // TODO: 모델에 맞는 후처리 (python/post/post.py 의 postprocess 와 같은 로직)
 void postprocess(const std::vector<Tensor>& outputs, const Config& cfg);

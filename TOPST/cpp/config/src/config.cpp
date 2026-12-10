@@ -1,6 +1,6 @@
-#include "config.hpp"
+#include "config.h"
 
-#include <opencv2/core.hpp>
+#include <opencv2/core.h>
 #include <stdexcept>
 
 Config load_config(const std::filesystem::path& root, const std::string& board) {

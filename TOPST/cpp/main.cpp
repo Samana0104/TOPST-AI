@@ -2,13 +2,13 @@
 //   ./cpp/build/topst --board d3-g --image samples/test.jpg [--dump] [--root .]
 #include <chrono>
 #include <iostream>
-#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgcodecs.h>
 #include <string>
 
-#include "backend.hpp"
-#include "config.hpp"
-#include "post.hpp"
-#include "pre.hpp"
+#include "backend.h"
+#include "config.h"
+#include "post.h"
+#include "pre.h"
 
 static int usage() {
     std::cerr << "usage: topst --board <name> --image <path> [--dump] [--root <TOPST dir>]\n";
