@@ -1,0 +1,5 @@
+# 보드(D3-G)용: OpenCV 는 pip 로 받지 않고 시스템(apt python3-opencv) 것을 쓴다.
+# C++ 와 같은 OpenCV 버전이어야 전처리(리사이즈) 결과가 픽셀 단위로 일치한다.
+# 시스템 cv2 가 numpy 1.x 로 빌드돼 있어서 numpy 2 는 쓰면 안 된다.
+# onnxruntime 은 Makefile 의 ORT_VERSION 으로 C++ 와 같은 버전을 설치한다.
+numpy<2

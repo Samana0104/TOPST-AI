@@ -173,7 +173,7 @@ exit /b 2
 :deploy_ok
 echo === pack TOPST code
 if exist "%PKG%" del "%PKG%"
-"%TAR%" -czf "%PKG%" --exclude=TOPST/models --exclude=TOPST/outputs --exclude=TOPST/cpp/build --exclude=__pycache__ -C .. TOPST
+"%TAR%" -czf "%PKG%" --exclude=TOPST/models --exclude=TOPST/outputs --exclude=TOPST/cpp/build --exclude=__pycache__ --exclude=TOPST/.venv --exclude=TOPST/third_party -C .. TOPST
 if errorlevel 1 goto :deploy_fail
 if /i not "%ARG1%"=="d3-g" (call :send %AIG_HOST% ai-g || goto :deploy_fail)
 if /i not "%ARG1%"=="ai-g" (call :send %D3G_HOST% d3-g || goto :deploy_fail)

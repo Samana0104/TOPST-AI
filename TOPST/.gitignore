@@ -13,3 +13,7 @@ build/
 # 추론 결과물 / 비교용 덤프
 outputs/
 results/
+
+# 보드에서 make 가 만드는 것
+.venv/
+third_party/
