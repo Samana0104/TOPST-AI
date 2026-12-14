@@ -47,16 +47,15 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 ## 폴더 구조
 | 경로 | 내용 | 수정 |
 | --- | --- | --- |
-| `Window/run.bat` | 학습 PC 진입점: `setup` / `train` / `export` / `convert`(NPU 변환) / `deploy`(AI-G 로 전송) (더블클릭 시 메뉴). 보드 IP·계정 설정 포함 | 자유 |
+| `Window/run.bat` | 학습 PC 진입점: `setup` / `train` / `export` / `convert`(NPU 변환) / `deploy`(AI-G 로 전송) / `deploy-model`(모델만 전송) (더블클릭 시 메뉴). 보드 IP·계정 설정 포함 | 자유 |
 | `Window/train.py`, `Window/export.py`, `Window/convert.py` | YOLO 학습, `best.pt` → `export/model.onnx` → `export/npu/` | 자유 |
 | `Window/datasets/`, `runs/`, `export/`, `.venv/`, `toolkit/` | 데이터셋, 학습 결과, 보드로 보낼 모델, 가상환경, NPU 툴킷 | 커밋하지 않는다 |
-| `TOPST/boards/*.json` | 보드별 설정 (전처리 값, 모델 경로, 백엔드). Python·C++ 공용 | 자유 |
-| `TOPST/python/` | 보드 추론 — 빠른 확인용 (`main.py`, `compare.py`, `config/`, `pre/`, `post/`, `backend/`) | 자유 |
-| `TOPST/cpp/` | 보드 추론 — 배포용 (`main.cpp`, 모듈마다 `inc/` + `src/`) | 자유 |
-| `TOPST/Makefile` | D3-G 용: `install` / `run` / `build` / `run-cpp` / `compare` / `build-aig`(AI-G 용 빌드) | 자유 |
+| `TOPST/boards/*.json` | 보드별 설정 (전처리 값, 모델 경로, 백엔드) | 자유 |
+| `TOPST/cpp/` | 보드 추론 (`main.cpp`, 모듈마다 `inc/` + `src/`) | 자유 |
+| `TOPST/Makefile` | D3-G 용: `deps` / `build` / `run-cpp` / `build-aig`(AI-G 용 빌드) | 자유 |
 | `TOPST/run.sh` | AI-G 용 실행 (`./run.sh` 만 치면 사용법, `./run.sh <board> [image]`, 상주는 `./run.sh mqtt`). make 가 없어서 대신 쓴다 | 자유 |
 | `TOPST/bin/`, `dist-aig/`, `cpp/build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
-| `TOPST/models/`, `outputs/`, `cpp/build/`, `.venv/`, `third_party/` | 받은 모델, 비교 덤프, 빌드 산출물, 가상환경, onnxruntime | 커밋하지 않는다 |
+| `TOPST/models/`, `outputs/`, `cpp/build/`, `third_party/` | 받은 모델, `--dump` 결과, 빌드 산출물, onnxruntime 등 외부 소스 | 커밋하지 않는다 |
 | `Raspberry/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, `make run`) | 자유 |
 | `D3G/` | 서버: MQTT 로 프레임·추론 결과 수신, 웹 제공(`/` 영상+박스, `/stream`, `/frame.jpg`), 결과 저장·조회(`/results`, `/results/latest`). FastAPI + SQLite, `make deps` / `make run` | 자유 |
 | `D3G/data/` | SQLite DB | 커밋하지 않는다 |
@@ -66,7 +65,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 - 모든 모듈의 `inc/` 가 한 include 경로를 공유하므로 헤더 파일 이름은 모듈끼리 겹치지 않게 짓는다.
 
 ## 코딩 컨벤션 — Python
-`Window/`, `TOPST/python/`, `D3G/`, `Raspberry/` 의 Python 코드에 적용한다.
+`Window/`, `D3G/`, `Raspberry/` 의 Python 코드에 적용한다.
 
 ### 이름 규칙 (PEP 8, 현재 코드 방식)
 | 대상 | 규칙 | 예시 |
@@ -86,7 +85,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 - 의미가 드러나지 않는 숫자는 이름 있는 상수로 만든다. 인덱스처럼 바로 보이는 숫자는 그대로 둔다.
 
 ### Python 버전 — 가장 낮은 실행 위치에 맞춘다
-- `TOPST/python/`, `D3G/` 는 **3.10**(D3-G), `Raspberry/` 는 **3.11** 에서 돌아가야 한다. `Window/` 는 PC 전용이라 제한 없다.
+- `D3G/` 는 **3.10**(D3-G), `Raspberry/` 는 **3.11** 에서 돌아가야 한다. `Window/` 는 PC 전용이라 제한 없다.
 - PC(3.14)에서 통과해도 보드에서 깨진다. 쓰지 말 것: `tomllib`, `ExceptionGroup` / `except*`, `typing.Self`,
   `asyncio.TaskGroup`, `datetime.UTC`, 3.12+ 의 `type X = ...` 와 새 제네릭 문법, f-string 안의 같은 따옴표 중첩.
   (`match` 문, `X | None` 표기는 3.10 에서 된다)
@@ -107,7 +106,7 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 
 - 구현 전용 클래스·함수는 `.cpp` 안의 `KTopst` 속 익명 네임스페이스에 둔다. (`TCpuBackend.cpp` 의 `TCpuBackend`)
 - 외부 C 헤더(`npu_api.h`)는 `extern "C"` 로 감싸 네임스페이스 밖에서 include 한다.
-- json 키와 Python 쪽 이름은 snake_case 그대로다. (`input_width` ↔ C++ `inputWidth`)
+- json 키는 snake_case 그대로다. (`input_width` ↔ C++ `inputWidth`)
 
 ### 하지 말아야 할 것
 - `new` / `delete` 로 직접 할당하지 않는다. `std::make_unique` / `std::make_shared` 를 쓴다.
@@ -131,15 +130,6 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 - 헤더는 `#pragma once`. 들여쓰기 공백 4칸, 여는·닫는 중괄호는 각각 독립된 줄.
 - 새로 작성하거나 수정하는 코드에만 적용하고, 관련 없는 기존 코드를 재포맷하지 않는다.
 
-## Python / C++ 결과 일치
-`TOPST/python` 과 `TOPST/cpp` 는 같은 입력에 같은 결과를 내야 한다. (`make compare`, 현재 비트 단위 일치)
-
-- 전처리를 바꾸면 `python/pre/pre.py` 와 `cpp/pre/src/TPre.cpp` 를 **같이** 바꾼다. 반올림 방식까지 맞춘다.
-- 보드 Python 은 pip OpenCV 를 쓰지 않는다. C++ 와 같은 시스템 OpenCV(apt `python3-opencv`)를 써야 리사이즈 결과가 같다.
-  그래서 venv 는 `--system-site-packages`, numpy 는 `<2` (시스템 cv2 가 numpy 1.x 빌드).
-- onnxruntime 버전은 `TOPST/Makefile` 의 `ORT_VERSION` 한 곳에서 Python·C++ 를 같이 정한다.
-- 보드 패키지는 `python/requirements-board.txt`, PC 확인용은 `python/requirements.txt`.
-
 ## 최소 구현 원칙 — Ponytail 기반
 공식 원칙: https://github.com/DietrichGebert/ponytail/blob/main/AGENTS.md
 이 문서는 프로젝트용 요약 규칙이며 플러그인 설치나 훅·명령어 활성화를 의미하지 않는다.
@@ -148,7 +138,7 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 - 기존 프로젝트 구현 → 표준 라이브러리 → 이미 쓰는 의존성(OpenCV, onnxruntime, ultralytics, FastAPI) → 필요한 최소 직접 구현 순서로 검토한다.
   몇 줄을 줄이려고 의존성을 추가하지 않는다. 특히 보드(AI-G)는 의존성을 늘리기 어렵다.
 - 줄 수보다 가독성과 정확성을 우선한다. 난해한 한 줄 표현, 템플릿·매크로·메타프로그래밍 남용, 의미 없는 축약을 피한다.
-- 변경 전에 호출부와 영향을 받는 코드를 검색한다. Python·C++ 짝이 있는 코드는 양쪽을 같이 고친다.
+- 변경 전에 호출부와 영향을 받는 코드를 검색한다.
 - 입력 검증, 오류 처리, 타임아웃, 스레드 안전성은 간결화를 이유로 제거하지 않는다.
 - 주석은 코드로 드러나지 않는 이유를 짧게 설명한다. 알려진 임시 제약은 `shortcut: <제약>, <개선이 필요한 조건>` 으로 기록한다.
 - 검색은 `rg`(없으면 `grep -rn`)로 범위를 좁히고, 이미 확인한 내용을 불필요하게 다시 읽지 않는다.
@@ -157,9 +147,8 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 - `*.bat` 은 CRLF, `Makefile` / `*.sh` 는 LF. (`.gitattributes`) 셸이나 sed 로 고친 뒤 줄바꿈이 바뀌지 않았는지 `file` 로 확인한다.
 
 ## 검증 및 보고
-- `TOPST/python`: PC 에서 `python/main.py` 로 확인하고, 보드 동작은 D3-G 에서 `make run` 으로 확인한다.
 - `TOPST/cpp`: PC 에서는 빌드할 수 없다. push 후 D3-G 에서 `git pull` → `make build` 로 확인한다. 새 경고를 남기지 않는다.
-- 전처리·백엔드를 바꾸면 D3-G 에서 `make compare` 가 통과하는지 확인한다.
+- 전처리·백엔드를 바꾸면 D3-G 에서 `make run-cpp` 결과가 바뀌지 않았는지 확인한다.
 - `Window/run.bat`: 보드 전송은 `set DRYRUN=1` 로 먼저 명령만 확인한다. 이 PC 는 현재 폴더 실행이 막혀 있어 `.\run.bat` 이나 전체 경로로 실행한다.
 - `D3G/`: 서버 API 는 `TestClient` 나 `curl` 로 `/health`, `/frame.jpg`, `/results`(정상·잘못된 본문), `/results/latest` 를 확인한다.
   브로커 없이도 서버는 떠야 한다 (`/health` 의 `mqtt_connected` 로 연결 상태 확인).

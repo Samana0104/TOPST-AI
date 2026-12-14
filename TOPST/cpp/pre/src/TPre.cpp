@@ -27,7 +27,7 @@ TLetterbox ComputeLetterbox(const int cols, const int rows, const TConfig& cfg)
     const double r = std::min(static_cast<double>(width) / cols, static_cast<double>(height) / rows);
     lb.ratioX = r;
     lb.ratioY = r;
-    // +0.5 후 버림: python/pre/pre.py 의 int(x + 0.5) 와 같은 반올림
+    // +0.5 후 버림으로 반올림
     lb.newWidth = static_cast<int>(cols * r + 0.5);
     lb.newHeight = static_cast<int>(rows * r + 0.5);
     lb.left = (width - lb.newWidth) / 2;

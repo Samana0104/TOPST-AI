@@ -24,6 +24,6 @@ struct TLetterbox
 // 2단계: scale / mean / std 정규화 + layout 에 맞춘 float 텐서
 [[nodiscard]] TTensor ToTensor(const cv::Mat& image, const TConfig& cfg);
 
-// python/pre/pre.py 와 동일한 전처리 (PrepareImage + ToTensor)
+// 전처리 전체 (PrepareImage + ToTensor)
 [[nodiscard]] TTensor Preprocess(const cv::Mat& bgr, const TConfig& cfg);
 } // namespace KTopst

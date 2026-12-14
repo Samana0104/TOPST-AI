@@ -5,7 +5,7 @@
 
 namespace KTopst
 {
-// boards/<board>.json. python/config/config.py 와 같은 키 (json 키는 snake_case 그대로)
+// boards/<board>.json (json 키는 snake_case 그대로)
 struct TConfig
 {
     std::string board;
