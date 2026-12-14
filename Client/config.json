@@ -7,6 +7,7 @@
         "reconnect_max_s": 10
     },
     "camera": {
+        "type": "web",
         "source": "0",
         "width": 640,
         "height": 480,

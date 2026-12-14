@@ -18,7 +18,7 @@ D3-G에서 `make -C D3G run`을 실행하고 `http://10.10.16.136:8000/`을 연�
 
 ## 가상 카메라 (테스트·시연용)
 
-카메라 대신 영상 파일을 반복 재생해 보낸다. `--camera` 에 번호(`0`)나 `/dev/` 장치를 주면 웹캠, 파일 경로를 주면 영상 파일이다.
+카메라 대신 영상 파일을 반복 재생해 보낸다. 카메라 종류는 `--camera-type`(또는 `config.json` 의 `camera.type`)으로 고른다: `web` 은 웹캠(번호·`/dev/` 장치), `virtual` 은 영상 파일.
 
 ### 준비
 영상은 `Client/samples/` 폴더에 넣는다. *(미디어 파일은 Git에 포함하지 않는다.)*
@@ -28,13 +28,13 @@ D3-G에서 `make -C D3G run`을 실행하고 `http://10.10.16.136:8000/`을 연�
 ### 실행 (`Client/` 폴더 안에서 실행)
 윈도우 PC 는 `run.bat` 을 쓴다. 처음 실행할 때 `.venv` 를 만들고 패키지를 설치하며, 미리보기 창이 함께 뜬다.
 ```bat
-:: PC 웹캠 (config.json 의 기본값)
+:: 메뉴: 1. web(웹캠) / 2. virtual(영상 파일) 을 고르고 카메라 번호·영상 경로·토픽을 입력 (더블클릭도 같음)
 .\run.bat
 
 :: Camera 1 (작업자 안전)
-.\run.bat run --camera samples\construction.mp4
+.\run.bat run --camera-type virtual --camera samples\construction.mp4
 
 :: Camera 2 (화재 감시)
-.\run.bat run --camera samples\fire.mp4 --topic topst/camera2/frame
+.\run.bat run --camera-type virtual --camera samples\fire.mp4 --topic topst/camera2/frame
 ```
 Camera 1·2 를 동시에 보내려면 터미널 두 개에서 각각 실행한다.

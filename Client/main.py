@@ -3,7 +3,8 @@
 config.json 의 mqtt.topic 은 D3G/server/app.py, TOPST/cpp/main.cpp 의 FRAME_TOPIC 과 같아야 한다.
     python main.py [--broker 10.10.16.136] [--camera 0] [--fps 10] [--width 640 --height 480]
     python main.py --camera 0 --show        PC 웹캠 + 미리보기 창 (opencv-python 필요, q / ESC 로 종료)
-    python main.py --camera samples/fire.mp4 --topic topst/camera2/frame    영상 파일을 반복 송출 (시험·시연용)
+    python main.py --camera-type virtual --camera samples/fire.mp4 --topic topst/camera2/frame
+                                            영상 파일을 반복 송출 (시험·시연용)
 --show 창의 fps / quality 슬라이더를 움직이면 바로 적용되고 config.json 에 저장된다.
 """
 import argparse
@@ -15,7 +16,7 @@ from pathlib import Path
 import cv2
 
 from camera import create_camera
-from config import ConfigManager
+from config import CameraType, ConfigManager
 from mqtt import MqttClient
 
 CONFIG_PATH = Path(__file__).with_name("config.json")
@@ -41,7 +42,10 @@ def main() -> None:
     ap.add_argument("--broker", default=cfg.mqtt.broker, help="MQTT 브로커 (D3-G)")
     ap.add_argument("--port", type=int, default=cfg.mqtt.port)
     ap.add_argument("--topic", default=cfg.mqtt.topic)
-    ap.add_argument("--camera", default=cfg.camera.source, help="카메라 번호, 장치 경로(/dev/video0) 또는 영상 파일(반복 재생)")
+    # 문자열로 받고, replace() 가 CameraConfig 를 다시 만들 때 CameraType 으로 바뀐다
+    ap.add_argument("--camera-type", choices=[t.value for t in CameraType], default=cfg.camera.type.value,
+                    help="web: 웹캠, virtual: 영상 파일 반복 재생")
+    ap.add_argument("--camera", default=cfg.camera.source, help="web 이면 카메라 번호·장치 경로(/dev/video0), virtual 이면 영상 파일")
     ap.add_argument("--width", type=int, default=cfg.camera.width)
     ap.add_argument("--height", type=int, default=cfg.camera.height)
     ap.add_argument("--fps", type=float, default=cfg.stream.fps, help="보내는 초당 프레임 수")
@@ -51,7 +55,7 @@ def main() -> None:
 
     # 실행 옵션은 이번 실행에만 쓰는 복사본에 반영한다 (슬라이더 저장 때 config.json 에 섞이지 않게)
     mqtt_cfg = replace(cfg.mqtt, broker=args.broker, port=args.port, topic=args.topic)
-    camera_cfg = replace(cfg.camera, source=args.camera, width=args.width, height=args.height)
+    camera_cfg = replace(cfg.camera, type=args.camera_type, source=args.camera, width=args.width, height=args.height)
     fps = args.fps
     quality = args.quality
     title = f"camera {camera_cfg.source} -> {mqtt_cfg.topic}"

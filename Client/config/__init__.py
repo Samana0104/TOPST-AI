@@ -1,3 +1,3 @@
-from config.config_manager import CameraConfig, ConfigManager, MqttConfig, StreamConfig
+from config.config_manager import CameraConfig, CameraType, ConfigManager, MqttConfig, StreamConfig
 
-__all__ = ["CameraConfig", "ConfigManager", "MqttConfig", "StreamConfig"]
+__all__ = ["CameraConfig", "CameraType", "ConfigManager", "MqttConfig", "StreamConfig"]

@@ -1,6 +1,7 @@
 """config.json 을 읽어 항목별 설정(데이터 클래스)으로 주고, 실행 중 바뀐 값을 다시 저장한다."""
 import json
 from dataclasses import asdict, dataclass
+from enum import Enum
 from pathlib import Path
 
 JSON_INDENT = 4
@@ -15,9 +16,16 @@ class MqttConfig:
     reconnect_max_s: int
 
 
+class CameraType(str, Enum):
+    """str 을 같이 상속해서 json 에 "web" 처럼 그대로 저장된다."""
+    WEB = "web"                      # 웹캠 (번호 또는 /dev/ 장치)
+    VIRTUAL = "virtual"              # 영상 파일 반복 재생 (시험·시연용)
+
+
 @dataclass
 class CameraConfig:
-    source: str                      # 카메라 번호, 장치 경로(/dev/video0) 또는 영상 파일
+    type: CameraType
+    source: str                      # web: 카메라 번호·장치 경로(/dev/video0), virtual: 영상 파일
     width: int
     height: int
     max_read_fails: int              # 연속으로 이만큼 읽기 실패하면 다시 연다
@@ -25,6 +33,7 @@ class CameraConfig:
     reopen_s: float                  # 다시 열기 전 대기
 
     def __post_init__(self) -> None:
+        self.type = CameraType(self.type)
         # json 에 0 처럼 숫자로 적어도 되게
         self.source = str(self.source)
 
@@ -49,8 +58,9 @@ class ConfigManager:
             self.stream = StreamConfig(**values["stream"])
         except KeyError as err:
             raise RuntimeError(f"{path} 에 {err} 항목이 없음") from err
-        except TypeError as err:
-            # 값이 빠졌거나 모르는 이름이 있을 때 (예: missing 1 required positional argument: 'port')
+        except (TypeError, ValueError) as err:
+            # 값이 빠졌거나 모르는 이름이 있을 때 (예: missing 1 required positional argument: 'port'),
+            # camera.type 이 web / virtual 이 아닐 때
             raise RuntimeError(f"{path} 설정 오류: {err}") from err
 
     def save(self) -> None:
