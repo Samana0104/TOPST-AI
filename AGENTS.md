@@ -54,7 +54,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `TOPST/python/` | 보드 추론 — 빠른 확인용 (`main.py`, `compare.py`, `config/`, `pre/`, `post/`, `backend/`) | 자유 |
 | `TOPST/cpp/` | 보드 추론 — 배포용 (`main.cpp`, 모듈마다 `inc/` + `src/`) | 자유 |
 | `TOPST/Makefile` | D3-G 용: `install` / `run` / `build` / `run-cpp` / `compare` / `build-aig`(AI-G 용 빌드) | 자유 |
-| `TOPST/run.sh` | AI-G 용 실행 (`./run.sh [board] [image]`, 상주는 `./run.sh mqtt`). make 가 없어서 대신 쓴다 | 자유 |
+| `TOPST/run.sh` | AI-G 용 실행 (`./run.sh` 만 치면 사용법, `./run.sh <board> [image]`, 상주는 `./run.sh mqtt`). make 가 없어서 대신 쓴다 | 자유 |
 | `TOPST/bin/`, `dist-aig/`, `cpp/build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
 | `TOPST/models/`, `outputs/`, `cpp/build/`, `.venv/`, `third_party/` | 받은 모델, 비교 덤프, 빌드 산출물, 가상환경, onnxruntime | 커밋하지 않는다 |
 | `Raspberry/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, `make run`) | 자유 |
