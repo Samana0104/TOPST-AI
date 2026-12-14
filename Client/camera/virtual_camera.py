@@ -1,25 +1,38 @@
-"""영상 파일을 카메라처럼 보낸다 (시험·시연용). 끝나면 처음부터 반복한다."""
+"""카메라 없이 막대가 옆으로 흘러가는 테스트 화면을 만든다 (시험·시연용).
+화면이 계속 움직이고 시간·프레임 번호가 찍혀서, D3-G 웹에서 영상이 실제로 갱신되는지 바로 보인다."""
+import time
+
 import cv2
 import numpy as np
 
 from camera.camera import Camera
 from config import CameraConfig
 
+BACKGROUND_BGR = (45, 35, 30)
+BAR_BGR = (255, 180, 0)
+TEXT_BGR = (255, 255, 255)
+BAR_WIDTH = 40
+BAR_STEP = 12                        # 프레임마다 막대가 움직이는 픽셀
+TEXT_X = 24
+TEXT_Y = 60
+LINE_GAP = 45
+FONT_SCALE = 0.8
+FONT_THICKNESS = 2
+
 
 class VirtualCamera(Camera):
     def __init__(self, cfg: CameraConfig) -> None:
         super().__init__(cfg)
-        if not self.cap.open(cfg.source):
-            raise RuntimeError(f"영상을 열 수 없음: {cfg.source}")
+        self.index = 0
 
     def read(self) -> np.ndarray | None:
-        ok, frame = self.cap.read()
-        if not ok:
-            self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-            ok, frame = self.cap.read()
-            if not ok:
-                raise RuntimeError(f"영상에서 프레임을 읽을 수 없음: {self.cfg.source}")
-        # 웹캠과 달리 파일은 해상도를 고를 수 없어서 설정 크기로 줄인다 (큰 영상을 그대로 보내지 않게)
-        if frame.shape[1] != self.cfg.width or frame.shape[0] != self.cfg.height:
-            frame = cv2.resize(frame, (self.cfg.width, self.cfg.height))
+        width, height = self.cfg.width, self.cfg.height
+        frame = np.full((height, width, 3), BACKGROUND_BGR, np.uint8)
+        bar_x = (self.index * BAR_STEP) % width
+        cv2.rectangle(frame, (bar_x, 0), (min(bar_x + BAR_WIDTH, width - 1), height - 1), BAR_BGR, -1)
+        lines = ["TOPST VIRTUAL CAMERA", f"Time:  {time.strftime('%Y-%m-%d %H:%M:%S')}", f"Frame: #{self.index}"]
+        for i, text in enumerate(lines):
+            cv2.putText(frame, text, (TEXT_X, TEXT_Y + i * LINE_GAP), cv2.FONT_HERSHEY_SIMPLEX,
+                        FONT_SCALE, TEXT_BGR, FONT_THICKNESS, cv2.LINE_AA)
+        self.index += 1
         return frame

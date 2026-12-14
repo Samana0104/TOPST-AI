@@ -19,13 +19,13 @@ class MqttConfig:
 class CameraType(str, Enum):
     """str 을 같이 상속해서 json 에 "web" 처럼 그대로 저장된다."""
     WEB = "web"                      # 웹캠 (번호 또는 /dev/ 장치)
-    VIRTUAL = "virtual"              # 영상 파일 반복 재생 (시험·시연용)
+    VIRTUAL = "virtual"              # 막대가 흘러가는 테스트 화면 (시험·시연용)
 
 
 @dataclass
 class CameraConfig:
     type: CameraType
-    source: str                      # web: 카메라 번호·장치 경로(/dev/video0), virtual: 영상 파일
+    source: str                      # web 의 카메라 번호·장치 경로(/dev/video0). virtual 은 쓰지 않는다
     width: int
     height: int
     max_read_fails: int              # 연속으로 이만큼 읽기 실패하면 다시 연다

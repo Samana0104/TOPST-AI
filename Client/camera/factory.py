@@ -4,11 +4,10 @@ from camera.virtual_camera import VirtualCamera
 from camera.web_camera import WebCamera
 from config import CameraConfig, CameraType
 
-CAMERA_CLASSES: dict[CameraType, type[Camera]] = {
-    CameraType.WEB: WebCamera,
-    CameraType.VIRTUAL: VirtualCamera,
-}
-
 
 def create_camera(cfg: CameraConfig) -> Camera:
-    return CAMERA_CLASSES[cfg.type](cfg)
+    if cfg.type == CameraType.WEB:
+        return WebCamera(cfg)
+    if cfg.type == CameraType.VIRTUAL:
+        return VirtualCamera(cfg)
+    raise RuntimeError(f"모르는 카메라 종류: {cfg.type}")

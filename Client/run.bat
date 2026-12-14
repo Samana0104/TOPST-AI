@@ -1,7 +1,7 @@
 @echo off
 rem Client camera on a Windows PC (the Makefile is for the Raspberry Pi)
 rem   run.bat                  menu: camera type (web / virtual) -> MQTT (D3-G) with preview window (--show)
-rem   run.bat run [options]    no menu, options go to main.py (e.g. --camera-type virtual --camera samples\fire.mp4)
+rem   run.bat run [options]    no menu, options go to main.py (e.g. --camera-type virtual --topic topst/camera2/frame)
 rem   run.bat install          (re)install .venv: opencv-python (with window) + paho-mqtt
 rem requirements.txt has opencv-python-headless for the Pi: it cannot open a window, so it is not used here.
 setlocal
@@ -24,7 +24,7 @@ rem ================= menu (double-click) =================
 echo.
 echo ============ camera type ============
 echo   1. web       webcam (number or /dev/ device)
-echo   2. virtual   video file, loops (e.g. samples\fire.mp4)
+echo   2. virtual   test pattern, no camera needed
 echo   0. exit
 echo =====================================
 set "SEL="
@@ -44,14 +44,7 @@ if defined SRC set "ARGS=%ARGS% --camera %SRC%"
 goto :menu_topic
 
 :menu_virtual
-set "SRC="
-set /p "SRC=video file (e.g. samples\fire.mp4): "
-if not defined SRC (
-    echo [FAIL] video file is required
-    goto :menu
-)
-set "SRC=%SRC:"=%"
-set ARGS=--camera-type virtual --camera "%SRC%"
+set "ARGS=--camera-type virtual"
 goto :menu_topic
 
 :menu_topic

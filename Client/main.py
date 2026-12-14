@@ -1,10 +1,9 @@
-"""카메라: 웹캠(또는 영상 파일) 프레임을 JPEG 로 압축해 MQTT 로 D3-G 에 보낸다. 라즈베리에서는 보통 `make run`.
+"""카메라: 웹캠(또는 테스트 화면) 프레임을 JPEG 로 압축해 MQTT 로 D3-G 에 보낸다. 라즈베리에서는 보통 `make run`.
 설정은 config.json (mqtt / camera / stream). 실행 옵션을 주면 이번 실행만 그 값이 우선한다.
 config.json 의 mqtt.topic 은 D3G/server/app.py, TOPST/cpp/main.cpp 의 FRAME_TOPIC 과 같아야 한다.
     python main.py [--broker 10.10.16.136] [--camera 0] [--fps 10] [--width 640 --height 480]
     python main.py --camera 0 --show        PC 웹캠 + 미리보기 창 (opencv-python 필요, q / ESC 로 종료)
-    python main.py --camera-type virtual --camera samples/fire.mp4 --topic topst/camera2/frame
-                                            영상 파일을 반복 송출 (시험·시연용)
+    python main.py --camera-type virtual --topic topst/camera2/frame    카메라 없이 테스트 화면 송출 (시험·시연용)
 --show 창의 fps / quality 슬라이더를 움직이면 바로 적용되고 config.json 에 저장된다.
 """
 import argparse
@@ -44,8 +43,8 @@ def main() -> None:
     ap.add_argument("--topic", default=cfg.mqtt.topic)
     # 문자열로 받고, replace() 가 CameraConfig 를 다시 만들 때 CameraType 으로 바뀐다
     ap.add_argument("--camera-type", choices=[t.value for t in CameraType], default=cfg.camera.type.value,
-                    help="web: 웹캠, virtual: 영상 파일 반복 재생")
-    ap.add_argument("--camera", default=cfg.camera.source, help="web 이면 카메라 번호·장치 경로(/dev/video0), virtual 이면 영상 파일")
+                    help="web: 웹캠, virtual: 막대가 흘러가는 테스트 화면")
+    ap.add_argument("--camera", default=cfg.camera.source, help="웹캠 번호 또는 장치 경로(/dev/video0). virtual 은 무시")
     ap.add_argument("--width", type=int, default=cfg.camera.width)
     ap.add_argument("--height", type=int, default=cfg.camera.height)
     ap.add_argument("--fps", type=float, default=cfg.stream.fps, help="보내는 초당 프레임 수")
@@ -58,7 +57,9 @@ def main() -> None:
     camera_cfg = replace(cfg.camera, type=args.camera_type, source=args.camera, width=args.width, height=args.height)
     fps = args.fps
     quality = args.quality
-    title = f"camera {camera_cfg.source} -> {mqtt_cfg.topic}"
+    # virtual 은 source 를 쓰지 않으니 로그·창 제목에 종류를 보여 준다
+    camera_label = camera_cfg.source if camera_cfg.type == CameraType.WEB else camera_cfg.type.value
+    title = f"camera {camera_label} -> {mqtt_cfg.topic}"
     if args.show:
         try:
             cv2.namedWindow(title, cv2.WINDOW_NORMAL)
@@ -77,7 +78,7 @@ def main() -> None:
     client = MqttClient(mqtt_cfg)
 
     sent, last_report = 0, time.monotonic()
-    print(f"카메라 {camera_cfg.source} -> mqtt://{mqtt_cfg.broker}:{mqtt_cfg.port}/{mqtt_cfg.topic}  (Ctrl+C 로 종료)")
+    print(f"카메라 {camera_label} -> mqtt://{mqtt_cfg.broker}:{mqtt_cfg.port}/{mqtt_cfg.topic}  (Ctrl+C 로 종료)")
     try:
         while True:
             started = time.monotonic()
