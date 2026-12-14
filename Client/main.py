@@ -1,11 +1,3 @@
-"""카메라: 웹캠(또는 테스트 화면) 프레임을 JPEG 로 압축해 MQTT 로 D3-G 에 보낸다. 라즈베리에서는 보통 `make run`.
-설정은 config.json (mqtt / camera / stream). 실행 옵션을 주면 이번 실행만 그 값이 우선한다.
-config.json 의 mqtt.topic 은 D3G/server/app.py, TOPST/cpp/main.cpp 의 FRAME_TOPIC 과 같아야 한다.
-    python main.py [--broker 10.10.16.136] [--camera 0] [--fps 10] [--width 640 --height 480]
-    python main.py --camera 0 --show        PC 웹캠 + 미리보기 창 (opencv-python 필요, q / ESC 로 종료)
-    python main.py --camera-type virtual --topic topst/camera2/frame    카메라 없이 테스트 화면 송출 (시험·시연용)
---show 창의 fps / quality 슬라이더를 움직이면 바로 적용되고 config.json 에 저장된다.
-"""
 import argparse
 import sys
 import time
@@ -27,6 +19,14 @@ QUALITY_SLIDER = "quality"
 SLIDER_MIN = 1
 MAX_FPS = 30
 MAX_QUALITY = 100
+WIDTH_SLIDER = "width"
+HEIGHT_SLIDER = "height"
+MIN_WIDTH = 160
+MIN_HEIGHT = 120
+MAX_WIDTH = 1920
+MAX_HEIGHT = 1080
+# 웹캠은 해상도를 바꿀 때마다 잠깐 멈추므로, 슬라이더가 이만큼 멈춰 있을 때 한 번만 적용한다
+SIZE_APPLY_DELAY_S = 0.5
 
 
 def main() -> None:
@@ -71,6 +71,13 @@ def main() -> None:
         cv2.setTrackbarMin(FPS_SLIDER, title, SLIDER_MIN)
         cv2.createTrackbar(QUALITY_SLIDER, title, quality, MAX_QUALITY, lambda _: None)
         cv2.setTrackbarMin(QUALITY_SLIDER, title, SLIDER_MIN)
+        cv2.createTrackbar(WIDTH_SLIDER, title, camera_cfg.width, max(MAX_WIDTH, camera_cfg.width), lambda _: None)
+        cv2.setTrackbarMin(WIDTH_SLIDER, title, MIN_WIDTH)
+        cv2.createTrackbar(HEIGHT_SLIDER, title, camera_cfg.height, max(MAX_HEIGHT, camera_cfg.height), lambda _: None)
+        cv2.setTrackbarMin(HEIGHT_SLIDER, title, MIN_HEIGHT)
+    # 슬라이더로 고르는 중인 크기와, 그 값이 된 시각
+    pending_size = (camera_cfg.width, camera_cfg.height)
+    pending_since = time.monotonic()
     try:
         camera = create_camera(camera_cfg)
     except RuntimeError as err:
@@ -106,6 +113,15 @@ def main() -> None:
                     quality = slider_quality
                     cfg.stream.quality = quality
                     cfg.save()
+                slider_size = (cv2.getTrackbarPos(WIDTH_SLIDER, title), cv2.getTrackbarPos(HEIGHT_SLIDER, title))
+                if slider_size != pending_size:
+                    pending_size, pending_since = slider_size, time.monotonic()
+                elif (slider_size != (camera_cfg.width, camera_cfg.height)
+                      and time.monotonic() - pending_since >= SIZE_APPLY_DELAY_S):
+                    camera.set_size(*slider_size)
+                    cfg.camera.width, cfg.camera.height = slider_size
+                    cfg.save()
+                    print(f"해상도 변경: {slider_size[0]}x{slider_size[1]}")
 
             now = time.monotonic()
             if now - last_report >= cfg.stream.report_interval_s:

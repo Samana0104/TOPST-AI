@@ -26,6 +26,12 @@ class WebCamera(Camera):
             self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.cfg.width)
             self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.cfg.height)
 
+    def set_size(self, width: int, height: int) -> None:
+        super().set_size(width, height)
+        if self.cap.isOpened():
+            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+            self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+
     def read(self) -> np.ndarray | None:
         if not self.cap.isOpened():
             self.cap.release()
