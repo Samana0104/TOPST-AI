@@ -9,7 +9,8 @@ rem   run.bat convert [--calib datasets\mydata\images\train]   latest export\mod
 rem                                                   first run downloads the NPU toolkit + Python 3.8 (~1 GB)
 rem   run.bat deploy                                  run.sh + boards + latest model + binary -> AI-G (scp; AI-G has no git)
 rem                                                   old AI-G models\ is kept as models.prev\<n>\ (never deleted)
-rem   set DRYRUN=1   -> deploy prints ssh/scp commands only
+rem   run.bat deploy-model                            latest model_N.onnx + npu_N only -> AI-G (no build, no code)
+rem   set DRYRUN=1   -> deploy / deploy-model print ssh/scp commands only
 rem   D3-G gets code with git pull, so deploy does not send code to D3-G.
 rem   AI-G has no compiler: deploy builds the AI-G binary on D3-G (same aarch64 / glibc) from PUSHED code.
 rem   On AI-G:  ~/TOPST-AI/TOPST/run.sh  (see run.sh for options)
@@ -66,6 +67,7 @@ if /i "%CMD%"=="train"   call :train   & goto :end
 if /i "%CMD%"=="export"  call :export  & goto :end
 if /i "%CMD%"=="convert" call :convert & goto :end
 if /i "%CMD%"=="deploy"  call :deploy  & goto :end
+if /i "%CMD%"=="deploy-model" call :deploy_model & goto :end
 call :usage
 exit /b 2
 :end
@@ -80,6 +82,7 @@ echo   2. train
 echo   3. export       latest best.pt -^> export\model_N.onnx
 echo   4. convert      latest model_N.onnx -^> export\npu_N  ^(AI-G NPU^)
 echo   5. deploy       binary + latest model + run.sh -^> AI-G
+echo   6. deploy-model latest model only -^> AI-G ^(no build^)
 echo   0. exit
 echo =======================================
 set "SEL="
@@ -99,6 +102,7 @@ if "%SEL%"=="2" (call :menu_train & goto :menu_done)
 if "%SEL%"=="3" (call :menu_export & goto :menu_done)
 if "%SEL%"=="4" (call :convert & goto :menu_done)
 if "%SEL%"=="5" (call :deploy & goto :menu_done)
+if "%SEL%"=="6" (call :deploy_model & goto :menu_done)
 echo invalid: %SEL%
 goto :menu
 :menu_done
@@ -394,20 +398,45 @@ if exist "%PKG%" del "%PKG%"
 echo [FAIL] deploy failed
 exit /b 1
 
+rem ---- :deploy_model  models only (no D3-G build, no run.sh/boards/bin) ----
+:deploy_model
+call :latest_file_path "%EXPORT_DIR%" "model_" ".onnx" "%DEFAULT_ONNX%" DEPLOY_ONNX
+call :latest_npu_dir "%EXPORT_DIR%" "npu_" "%DEFAULT_NPU%" DEPLOY_NPU
+if not exist "!DEPLOY_ONNX!" if not exist "!DEPLOY_NPU!\net.so" (
+    echo [FAIL] no model to send. Run export / convert first
+    exit /b 1
+)
+echo === ai-g (%AIG_HOST%) models only
+call :send_models %AIG_HOST%
+if errorlevel 1 (
+    echo [FAIL] deploy-model failed
+    exit /b 1
+)
+echo [OK] deploy-model done ^(restart ./run.sh on AI-G to load the new model^)
+exit /b 0
+
 rem ---- :send <host> ----
 :send
 echo === ai-g (%1)
 %RUN% scp %SSH_OPTS% "%PKG%" %BOARD_USER%@%1:/tmp/topst-deploy.tgz || exit /b 1
 rem also remove what older deploys sent (sources unusable on AI-G)
-rem back up old models\ into numbered models.prev\<n>\ so backups never overwrite each other
 set "OLD=%REMOTE_ROOT%/TOPST"
-%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/Makefile %OLD%/README.md %OLD%/cpp %OLD%/python && if [ -d %OLD%/models ]; then mkdir -p %OLD%/models.prev && IDX=1 && while [ -e %OLD%/models.prev/\$IDX ]; do IDX=\$((IDX+1)); done && cp -a %OLD%/models %OLD%/models.prev/\$IDX; fi && mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %OLD%/models %OLD%/bin" || exit /b 1
-echo   files -^> ~/%REMOTE_ROOT%/TOPST  ^(run.sh, boards, samples^), old models -^> models.prev/^<n^>
+%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/Makefile %OLD%/README.md %OLD%/cpp %OLD%/python && mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %OLD%/bin" || exit /b 1
+echo   files -^> ~/%REMOTE_ROOT%/TOPST  ^(run.sh, boards, samples^)
 rem -3: copy D3-G -> AI-G through this PC (the boards have no keys to each other)
 set "DIST=%BOARD_USER%@%D3G_HOST%:%REMOTE_ROOT%/TOPST/dist-aig"
 %RUN% scp %SSH_OPTS% -3 %DIST%/topst %DIST%/libonnxruntime.so.1 %BOARD_USER%@%1:%REMOTE_ROOT%/TOPST/bin/ || exit /b 1
 %RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "chmod +x %REMOTE_ROOT%/TOPST/run.sh %REMOTE_ROOT%/TOPST/bin/topst" || exit /b 1
 echo   bin   -^> ~/%REMOTE_ROOT%/TOPST/bin  ^(run: ./run.sh^)
+call :send_models %1
+exit /b %errorlevel%
+
+rem ---- :send_models <host>  latest export\model_N.onnx + export\npu_N -> AI-G models\ ----
+:send_models
+set "OLD=%REMOTE_ROOT%/TOPST"
+rem back up old models\ into numbered models.prev\<n>\ so backups never overwrite each other
+%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "if [ -d %OLD%/models ]; then mkdir -p %OLD%/models.prev && IDX=1 && while [ -e %OLD%/models.prev/\$IDX ]; do IDX=\$((IDX+1)); done && cp -a %OLD%/models %OLD%/models.prev/\$IDX; fi && mkdir -p %OLD%/models" || exit /b 1
+echo   old models -^> ~/%OLD%/models.prev/^<n^>
 if exist "!DEPLOY_ONNX!" (
     %RUN% scp %SSH_OPTS% "!DEPLOY_ONNX!" %BOARD_USER%@%1:%REMOTE_ROOT%/TOPST/models/model.onnx || exit /b 1
     echo   model -^> ~/%REMOTE_ROOT%/TOPST/models/model.onnx ^(from !DEPLOY_ONNX!^)
@@ -449,4 +478,5 @@ echo        run.bat train  --data datasets\mydata\data.yaml [options]
 echo        run.bat export [--weights runs\exp\weights\best.pt]
 echo        run.bat convert [--calib datasets\mydata\images\train]
 echo        run.bat deploy                    ^(AI-G^)
+echo        run.bat deploy-model              ^(AI-G, models only^)
 exit /b 0
