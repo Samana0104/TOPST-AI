@@ -11,7 +11,7 @@
 - 모든 연결은 D3-G 의 mosquitto 브로커(1883)를 거친다. Pi 는 JPEG 프레임을 publish, AI-G 와 D3-G 서버가 각각 subscribe.
   AI-G 는 결과를 JSON 으로 `topst/<board>/result` 에 publish (`width`, `height`, `infer_ms`, `detections[{cls, score, box}]`,
   박스는 원본 프레임 픽셀 기준, cls 는 0 부터). D3-G 서버는 `topst/+/result` 를 구독한다.
-  토픽 이름은 `Raspberry/main.py`, `D3G/server/app.py`, `TOPST/cpp/main.cpp` 가 같아야 한다.
+  토픽 이름은 `Client/config.json`, `D3G/server/app.py`, `TOPST/cpp/main.cpp` 가 같아야 한다.
 - AI-G 의 MQTT 는 libmosquitto 를 `make build-aig` 가 정적 라이브러리로 빌드해 실행 파일에 넣는다 (AI-G 에 설치 없음).
 - 코드 배포: D3-G 는 `git pull`. AI-G 는 git 이 없어서 `Window/run.bat deploy` 로 실행에 필요한 것만 tar/scp 전송한다.
   (`run.sh`, `boards/`, `samples/`, `models/`, `bin/`. 소스·Makefile·python 은 AI-G 에서 못 쓰므로 보내지 않는다)
@@ -28,7 +28,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | 학습 PC | Windows 11 | 3.14 | 없음 (OpenCV/onnxruntime C++ 없음) | `Window/` 실행 |
 | D3-G `10.10.16.136` | Ubuntu 22.04 aarch64 | **3.10** | g++ 11.4, cmake 3.22, make | `D3G/` 서버 + MQTT 브로커, git pull, OpenCV 4.5.4 |
 | AI-G `10.10.16.106` | Telechips Yocto 4.0 aarch64 | **없음** | **없음** | `TOPST/` NPU 추론, git·인터넷 없음 → scp 전송 |
-| Raspberry Pi | Pi OS | 3.11 | - | `Raspberry/` 카메라 (USB 웹캠) |
+| Raspberry Pi | Pi OS | 3.11 | - | `Client/` 카메라 (USB 웹캠) |
 
 - 보드 접속은 `topst@<IP>`, PC 의 SSH 키로 비밀번호 없이 된다. **비밀번호를 파일·커밋·로그에 넣지 않는다.**
 - 보드에 apt 설치 등 시스템 변경은 사용자에게 먼저 묻는다.
@@ -56,7 +56,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `TOPST/run.sh` | AI-G 용 실행 (`./run.sh` 만 치면 사용법, `./run.sh <board> [image]`, 상주는 `./run.sh mqtt`). make 가 없어서 대신 쓴다 | 자유 |
 | `TOPST/bin/`, `dist-aig/`, `cpp/build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
 | `TOPST/models/`, `outputs/`, `cpp/build/`, `third_party/` | 받은 모델, `--dump` 결과, 빌드 산출물, onnxruntime 등 외부 소스 | 커밋하지 않는다 |
-| `Raspberry/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, `make run`, 윈도우 PC 는 `run.bat` + 미리보기 창) | 자유 |
+| `Client/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, 설정 `config.json`, 라즈베리는 `make run`, 윈도우 PC 는 `run.bat` + 미리보기 창) | 자유 |
 | `D3G/` | 서버: MQTT 로 프레임·추론 결과 수신, 웹 제공(`/` 영상+박스, `/stream`, `/frame.jpg`), 결과 저장·조회(`/results`, `/results/latest`). FastAPI + SQLite, `make deps` / `make run` | 자유 |
 | `D3G/data/` | SQLite DB | 커밋하지 않는다 |
 
@@ -65,7 +65,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 - 모든 모듈의 `inc/` 가 한 include 경로를 공유하므로 헤더 파일 이름은 모듈끼리 겹치지 않게 짓는다.
 
 ## 코딩 컨벤션 — Python
-`Window/`, `D3G/`, `Raspberry/` 의 Python 코드에 적용한다.
+`Window/`, `D3G/`, `Client/` 의 Python 코드에 적용한다.
 
 ### 이름 규칙 (PEP 8, 현재 코드 방식)
 | 대상 | 규칙 | 예시 |
@@ -85,7 +85,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 - 의미가 드러나지 않는 숫자는 이름 있는 상수로 만든다. 인덱스처럼 바로 보이는 숫자는 그대로 둔다.
 
 ### Python 버전 — 가장 낮은 실행 위치에 맞춘다
-- `D3G/` 는 **3.10**(D3-G), `Raspberry/` 는 **3.11** 에서 돌아가야 한다. `Window/` 는 PC 전용이라 제한 없다.
+- `D3G/` 는 **3.10**(D3-G), `Client/` 는 **3.11**(라즈베리) 에서 돌아가야 한다. `Window/` 는 PC 전용이라 제한 없다.
 - PC(3.14)에서 통과해도 보드에서 깨진다. 쓰지 말 것: `tomllib`, `ExceptionGroup` / `except*`, `typing.Self`,
   `asyncio.TaskGroup`, `datetime.UTC`, 3.12+ 의 `type X = ...` 와 새 제네릭 문법, f-string 안의 같은 따옴표 중첩.
   (`match` 문, `X | None` 표기는 3.10 에서 된다)
@@ -152,7 +152,7 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 - `Window/run.bat`: 보드 전송은 `set DRYRUN=1` 로 먼저 명령만 확인한다. 이 PC 는 현재 폴더 실행이 막혀 있어 `.\run.bat` 이나 전체 경로로 실행한다.
 - `D3G/`: 서버 API 는 `TestClient` 나 `curl` 로 `/health`, `/frame.jpg`, `/results`(정상·잘못된 본문), `/results/latest` 를 확인한다.
   브로커 없이도 서버는 떠야 한다 (`/health` 의 `mqtt_connected` 로 연결 상태 확인).
-- `Raspberry/`: 웹캠이 없으면 `--camera <영상 파일>` 로 흐름을 확인한다. MQTT 전체 경로는 D3-G 브로커로 확인한다.
+- `Client/`: 웹캠이 없으면 `--camera <영상 파일>` 로 흐름을 확인한다. MQTT 전체 경로는 D3-G 브로커로 확인한다.
 - AI-G NPU, 실제 학습(GPU), 하드웨어 연동처럼 직접 확인할 수 없는 동작은 보고에 명시한다.
 - 사용자 변경을 보존하고, 완료 전에 diff 를 확인해 작업 범위 밖 변경이 없는지 살핀다.
 - 결과는 변경 내용과 검증 결과를 간결하게 보고한다. 확인하지 못한 동작과 남은 제약이 있으면 명시한다.

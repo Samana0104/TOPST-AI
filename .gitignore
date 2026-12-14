@@ -43,5 +43,5 @@ logs/
 /build/
 
 # 가상 카메라 테스트용 영상·이미지 (로컬에서만 사용)
-Raspberry/samples/*
-!Raspberry/samples/.gitkeep
+Client/samples/*
+!Client/samples/.gitkeep

@@ -8,6 +8,7 @@ config.json 의 mqtt.topic 은 D3G/server/app.py, TOPST/cpp/main.cpp 의 FRAME_T
 import argparse
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import cv2
@@ -36,20 +37,23 @@ def main() -> None:
         sys.exit(str(err))
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("--broker", default=cfg.get("mqtt", "broker"), help="MQTT 브로커 (D3-G)")
-    ap.add_argument("--port", type=int, default=cfg.get("mqtt", "port"))
-    ap.add_argument("--topic", default=cfg.get("mqtt", "topic"))
-    ap.add_argument("--camera", default=str(cfg.get("camera", "source")), help="카메라 번호, 장치 경로(/dev/video0) 또는 영상 파일")
-    ap.add_argument("--width", type=int, default=cfg.get("camera", "width"))
-    ap.add_argument("--height", type=int, default=cfg.get("camera", "height"))
-    ap.add_argument("--fps", type=float, default=cfg.get("stream", "fps"), help="보내는 초당 프레임 수")
-    ap.add_argument("--quality", type=int, default=cfg.get("stream", "quality"), help="JPEG 품질 1~100")
+    ap.add_argument("--broker", default=cfg.mqtt.broker, help="MQTT 브로커 (D3-G)")
+    ap.add_argument("--port", type=int, default=cfg.mqtt.port)
+    ap.add_argument("--topic", default=cfg.mqtt.topic)
+    ap.add_argument("--camera", default=cfg.camera.source, help="카메라 번호, 장치 경로(/dev/video0) 또는 영상 파일")
+    ap.add_argument("--width", type=int, default=cfg.camera.width)
+    ap.add_argument("--height", type=int, default=cfg.camera.height)
+    ap.add_argument("--fps", type=float, default=cfg.stream.fps, help="보내는 초당 프레임 수")
+    ap.add_argument("--quality", type=int, default=cfg.stream.quality, help="JPEG 품질 1~100")
     ap.add_argument("--show", action="store_true", help="보내는 영상을 화면 창으로 미리 본다 (PC 용)")
     args = ap.parse_args()
 
+    # 실행 옵션은 이번 실행에만 쓰는 복사본에 반영한다 (슬라이더 저장 때 config.json 에 섞이지 않게)
+    mqtt_cfg = replace(cfg.mqtt, broker=args.broker, port=args.port, topic=args.topic)
+    camera_cfg = replace(cfg.camera, source=args.camera, width=args.width, height=args.height)
     fps = args.fps
     quality = args.quality
-    title = f"camera {args.camera} -> {args.topic}"
+    title = f"camera {camera_cfg.source} -> {mqtt_cfg.topic}"
     if args.show:
         try:
             cv2.namedWindow(title, cv2.WINDOW_NORMAL)
@@ -61,13 +65,11 @@ def main() -> None:
         cv2.setTrackbarMin(FPS_SLIDER, title, SLIDER_MIN)
         cv2.createTrackbar(QUALITY_SLIDER, title, quality, MAX_QUALITY, lambda _: None)
         cv2.setTrackbarMin(QUALITY_SLIDER, title, SLIDER_MIN)
-    camera = Camera(args.camera, args.width, args.height, cfg.get("camera", "max_read_fails"),
-                    cfg.get("camera", "read_retry_s"), cfg.get("camera", "reopen_s"))
-    client = MqttClient(args.broker, args.port, cfg.get("mqtt", "reconnect_min_s"), cfg.get("mqtt", "reconnect_max_s"))
+    camera = Camera(camera_cfg)
+    client = MqttClient(mqtt_cfg)
 
-    report_interval_s = cfg.get("stream", "report_interval_s")
     sent, last_report = 0, time.monotonic()
-    print(f"카메라 {args.camera} -> mqtt://{args.broker}:{args.port}/{args.topic}  (Ctrl+C 로 종료)")
+    print(f"카메라 {camera_cfg.source} -> mqtt://{mqtt_cfg.broker}:{mqtt_cfg.port}/{mqtt_cfg.topic}  (Ctrl+C 로 종료)")
     try:
         while True:
             started = time.monotonic()
@@ -76,7 +78,7 @@ def main() -> None:
                 continue
 
             ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, quality])
-            if ok and client.publish(args.topic, jpg.tobytes()):
+            if ok and client.publish(mqtt_cfg.topic, jpg.tobytes()):
                 sent += 1
             if args.show:
                 cv2.imshow(title, frame)
@@ -88,14 +90,16 @@ def main() -> None:
                 slider_fps = cv2.getTrackbarPos(FPS_SLIDER, title)
                 if slider_fps != round(fps):
                     fps = float(slider_fps)
-                    cfg.set("stream", "fps", fps)
+                    cfg.stream.fps = fps
+                    cfg.save()
                 slider_quality = cv2.getTrackbarPos(QUALITY_SLIDER, title)
                 if slider_quality != quality:
                     quality = slider_quality
-                    cfg.set("stream", "quality", quality)
+                    cfg.stream.quality = quality
+                    cfg.save()
 
             now = time.monotonic()
-            if now - last_report >= report_interval_s:
+            if now - last_report >= cfg.stream.report_interval_s:
                 print(f"{sent / (now - last_report):.1f} fps 전송, {frame.shape[1]}x{frame.shape[0]}, {len(jpg) // BYTES_PER_KB} KB/frame")
                 sent, last_report = 0, now
             time.sleep(max(0.0, 1.0 / fps - (time.monotonic() - started)))

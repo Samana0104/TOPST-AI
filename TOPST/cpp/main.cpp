@@ -28,7 +28,7 @@ namespace
 {
 constexpr int EXIT_USAGE = 2;
 constexpr int DEFAULT_MQTT_PORT = 1883;
-// Raspberry/main.py, D3G/server/app.py 와 같은 토픽
+// Client/config.json, D3G/server/app.py 와 같은 토픽
 const std::string FRAME_TOPIC = "topst/camera/frame";
 const std::string RESULT_TOPIC_PREFIX = "topst/"; // + <board>/result, D3-G 는 topst/+/result 를 구독
 constexpr std::chrono::milliseconds FRAME_WAIT{500}; // 종료 신호를 이 간격으로 확인

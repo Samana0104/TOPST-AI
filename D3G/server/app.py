@@ -21,7 +21,7 @@ from .mqtt_receiver import CameraConfig, MqttReceiver
 
 MQTT_HOST = os.environ.get("MQTT_HOST", "127.0.0.1")   # 브로커(mosquitto)는 D3-G 에서 돈다
 MQTT_PORT = int(os.environ.get("MQTT_PORT", "1883"))
-# Raspberry/main.py, TOPST/cpp/main.cpp 와 같은 토픽
+# Client/config.json, TOPST/cpp/main.cpp 와 같은 토픽
 FRAME_TOPIC = os.environ.get("FRAME_TOPIC", "topst/camera/frame")
 RESULT_TOPIC = os.environ.get("RESULT_TOPIC", "topst/+/result")   # + = 보드 설정 이름
 DEFAULT_CAMERA = "camera1"

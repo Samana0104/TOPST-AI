@@ -1,5 +1,5 @@
 @echo off
-rem Raspberry camera on a Windows PC (the Makefile is for the Pi)
+rem Client camera on a Windows PC (the Makefile is for the Raspberry Pi)
 rem   run.bat                  webcam 0 -> MQTT (D3-G) with preview window (--show)
 rem   run.bat run [options]    same, options go to main.py (e.g. --camera 1 --broker 10.10.16.136)
 rem   run.bat install          (re)install .venv: opencv-python (with window) + paho-mqtt

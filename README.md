@@ -12,24 +12,24 @@ D3-G에서 `make -C D3G run`을 실행하고 `http://10.10.16.136:8000/`을 연�
 | 추론 결과 토픽 | `topst/ai-g/result` | `topst/ai-g-fire/result` |
 | AI-G 모델 폴더 | `models/npu/` | `models/npu-fire/` |
 
-- Raspberry Pi에서 기존 Camera 1 실행은 `make -C Raspberry run`을 사용한다. Camera 2는 `make -C Raspberry run CAMERA=/dev/video2 TOPIC=topst/camera2/frame`처럼 실제 장치 경로를 지정해 실행한다. USB를 뺐다 꽂을 때 장치 번호가 바뀌는 환경에서는 `/dev/v4l/by-id/` 아래의 고정 경로를 사용한다.
+- Raspberry Pi에서 Camera 1은 `make -C Client run`으로 실행한다 (설정은 `Client/config.json`). Camera 2는 `Client/` 폴더에서 `.venv/bin/python main.py --camera /dev/video2 --topic topst/camera2/frame`처럼 실제 장치 경로를 지정해 실행한다. USB를 뺐다 꽂을 때 장치 번호가 바뀌는 환경에서는 `/dev/v4l/by-id/` 아래의 고정 경로를 사용한다.
 - AI-G의 `TOPST/`에서 Camera 1은 `./run.sh mqtt`로 실행한다. Camera 2는 변환한 화재 모델 파일을 `models/npu-fire/`에 둔 뒤 `FRAME_TOPIC=topst/camera2/frame ./run.sh mqtt ai-g-fire`로 실행한다. `run.bat deploy`의 기본 모델 배포 경로는 `models/npu/`이다.
 - 기본 클래스 순서는 작업자 안전 `helmet,no-helmet,no-vest,person,vest`, 화재 `Fire,Smoke`다. AI-G에 올린 모델의 `data.yaml` 순서가 다르면 D3-G 서버의 `CAMERA1_LABELS`, `CAMERA2_LABELS`를 해당 순서의 쉼표 구분 목록으로 지정한다.
 
 ## 가상 카메라 노드 (테스트·시연용)
 
 ### 준비
-`TOPST-AI` 저장소 안의 `Raspberry` 폴더로 이동한 뒤 필요한 패키지를 설치한다.
+`TOPST-AI` 저장소 안의 `Client` 폴더로 이동한 뒤 필요한 패키지를 설치한다.
 ```bash
-cd <TOPST-AI 폴더 경로>/Raspberry
+cd <TOPST-AI 폴더 경로>/Client
 python -m pip install opencv-python paho-mqtt
 ```
 
-영상·이미지로 실행할 때는 `Raspberry/samples/` 폴더에 파일을 넣고 아래 이름으로 맞춘다. *(미디어 파일은 Git에 포함하지 않는다.)*
+영상·이미지로 실행할 때는 `Client/samples/` 폴더에 파일을 넣고 아래 이름으로 맞춘다. *(미디어 파일은 Git에 포함하지 않는다.)*
 - Camera 1 (작업자 안전): `samples/construction.mp4` (또는 `samples/construction.jpg`)
 - Camera 2 (화재 감시): `samples/fire.mp4` (또는 `samples/fire.jpg`)
 
-### 실행 (`Raspberry/` 폴더 안에서 실행)
+### 실행 (`Client/` 폴더 안에서 실행)
 
 #### 1. 캠이 있을 때 (PC 웹캠)
 ```bash

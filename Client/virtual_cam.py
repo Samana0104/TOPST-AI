@@ -1,6 +1,6 @@
 r"""TOPST-AI 가상 카메라 노드 (웹캠 / 영상 파일 / 이미지 / 이미지 폴더 / 테스트 패턴 -> MQTT JPEG).
 
-사용 예시 (Raspberry/ 폴더 안에서 실행):
+사용 예시 (Client/ 폴더 안에서 실행):
   1) 파일 없이 테스트 화면 송출:
      python virtual_cam.py --cam 1
      python virtual_cam.py --cam 2
