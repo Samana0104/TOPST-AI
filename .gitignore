@@ -38,3 +38,6 @@ venv/
 # 로그
 *.log
 logs/
+
+# VS Code CMake Tools 가 워크스페이스를 열 때 만드는 빌드 폴더 (보드 빌드는 TOPST/cpp/build 따로 사용)
+/build/
