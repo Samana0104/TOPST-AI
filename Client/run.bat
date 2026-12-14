@@ -1,6 +1,6 @@
 @echo off
 rem Client camera on a Windows PC (the Makefile is for the Raspberry Pi)
-rem   run.bat                  menu: camera type (web / virtual) -> MQTT (D3-G) with preview window (--show)
+rem   run.bat                  menu: camera type (web / virtual), the rest from config.json -> MQTT (D3-G) with preview window
 rem   run.bat run [options]    no menu, options go to main.py (e.g. --camera-type virtual --topic topst/camera2/frame)
 rem   run.bat install          (re)install .venv: opencv-python (with window) + paho-mqtt
 rem requirements.txt has opencv-python-headless for the Pi: it cannot open a window, so it is not used here.
@@ -31,26 +31,14 @@ set "SEL="
 set /p "SEL=select [1]: "
 if not defined SEL set "SEL=1"
 if "%SEL%"=="0" exit /b 0
-if "%SEL%"=="1" goto :menu_web
-if "%SEL%"=="2" goto :menu_virtual
-echo invalid: %SEL%
-goto :menu
-
-:menu_web
-set "ARGS=--camera-type web"
-set "SRC="
-set /p "SRC=camera number [config.json]: "
-if defined SRC set "ARGS=%ARGS% --camera %SRC%"
-goto :menu_topic
-
-:menu_virtual
-set "ARGS=--camera-type virtual"
-goto :menu_topic
-
-:menu_topic
-set "TOPIC="
-set /p "TOPIC=topic (camera 2: topst/camera2/frame) [config.json]: "
-if defined TOPIC set "ARGS=%ARGS% --topic %TOPIC%"
+set "ARGS="
+if "%SEL%"=="1" set "ARGS=--camera-type web"
+if "%SEL%"=="2" set "ARGS=--camera-type virtual"
+if not defined ARGS (
+    echo invalid: %SEL%
+    goto :menu
+)
+rem camera number, topic, fps ... come from config.json
 call :install || goto :fail
 "%VPY%" main.py --show %ARGS%
 set "RC=%errorlevel%"
