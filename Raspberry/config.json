@@ -1,0 +1,10 @@
+{
+    "broker": "10.10.16.136",
+    "port": 1883,
+    "topic": "topst/camera/frame",
+    "camera": "0",
+    "width": 640,
+    "height": 480,
+    "fps": 10.0,
+    "quality": 80
+}

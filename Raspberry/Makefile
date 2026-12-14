@@ -2,23 +2,17 @@
 #   make install   가상환경(.venv) 생성 + 라이브러리 설치
 #   make run       카메라 전송 시작 (필요하면 install 먼저 자동 실행)
 #   make clean     가상환경/캐시 삭제
-#
-# 옵션: make run BROKER=10.10.16.136 CAMERA=0 FPS=10 TOPIC=topst/camera/frame
+# 브로커·카메라·fps 등 설정은 config.json
 
 PYTHON ?= python3
 VENV   := .venv
 BIN    := $(VENV)/bin
 STAMP  := $(VENV)/.installed
 
-BROKER ?= 10.10.16.136
-CAMERA ?= 0
-FPS    ?= 10
-TOPIC  ?= topst/camera/frame
-
 .PHONY: help install run clean
 
 help:
-	@sed -n '1,6p' Makefile
+	@sed -n '1,5p' Makefile
 
 $(BIN)/python:
 	$(PYTHON) -m venv $(VENV) || { echo "venv 생성 실패: sudo apt install python3-venv"; exit 1; }
@@ -32,7 +26,7 @@ $(STAMP): requirements.txt | $(BIN)/python
 install: $(STAMP)
 
 run: $(STAMP)
-	$(BIN)/python main.py --broker $(BROKER) --camera $(CAMERA) --fps $(FPS) --topic $(TOPIC)
+	$(BIN)/python main.py
 
 clean:
 	rm -rf $(VENV)
