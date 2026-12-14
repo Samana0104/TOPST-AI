@@ -1,6 +1,6 @@
 @echo off
 rem Client camera on a Windows PC (the Makefile is for the Raspberry Pi)
-rem   run.bat                  menu: camera type (web / virtual), the rest from config.json -> MQTT (D3-G) with preview window
+rem   run.bat                  menu: camera type (web / virtual) + topic, the rest from config.json -> MQTT (D3-G) with preview window
 rem   run.bat run [options]    no menu, options go to main.py (e.g. --camera-type virtual --topic topst/camera2/frame)
 rem   run.bat install          (re)install .venv: opencv-python (with window) + paho-mqtt
 rem requirements.txt has opencv-python-headless for the Pi: it cannot open a window, so it is not used here.
@@ -38,7 +38,10 @@ if not defined ARGS (
     echo invalid: %SEL%
     goto :menu
 )
-rem camera number, topic, fps ... come from config.json
+set "TOPIC="
+set /p "TOPIC=topic (camera 2: topst/camera2/frame, Enter: config.json): "
+if defined TOPIC set "ARGS=%ARGS% --topic %TOPIC%"
+rem camera number, fps ... come from config.json
 call :install || goto :fail
 "%VPY%" main.py --show %ARGS%
 set "RC=%errorlevel%"
