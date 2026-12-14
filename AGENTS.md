@@ -56,7 +56,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `TOPST/run.sh` | AI-G 용 실행 (`./run.sh` 만 치면 사용법, `./run.sh <board> [image]`, 상주는 `./run.sh mqtt`). make 가 없어서 대신 쓴다 | 자유 |
 | `TOPST/bin/`, `dist-aig/`, `cpp/build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
 | `TOPST/models/`, `outputs/`, `cpp/build/`, `third_party/` | 받은 모델, `--dump` 결과, 빌드 산출물, onnxruntime 등 외부 소스 | 커밋하지 않는다 |
-| `Raspberry/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, `make run`) | 자유 |
+| `Raspberry/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, `make run`, 윈도우 PC 는 `run.bat` + 미리보기 창) | 자유 |
 | `D3G/` | 서버: MQTT 로 프레임·추론 결과 수신, 웹 제공(`/` 영상+박스, `/stream`, `/frame.jpg`), 결과 저장·조회(`/results`, `/results/latest`). FastAPI + SQLite, `make deps` / `make run` | 자유 |
 | `D3G/data/` | SQLite DB | 커밋하지 않는다 |
 

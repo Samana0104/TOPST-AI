@@ -1,0 +1,42 @@
+@echo off
+rem Raspberry camera on a Windows PC (the Makefile is for the Pi)
+rem   run.bat                  webcam 0 -> MQTT (D3-G) with preview window (--show)
+rem   run.bat run [options]    same, options go to main.py (e.g. --camera 1 --broker 10.10.16.136)
+rem   run.bat install          (re)install .venv: opencv-python (with window) + paho-mqtt
+rem requirements.txt has opencv-python-headless for the Pi: it cannot open a window, so it is not used here.
+setlocal
+cd /d "%~dp0"
+set "VPY=.venv\Scripts\python.exe"
+set "STAMP=.venv\.installed"
+if not defined PY where py >nul 2>&1 && set "PY=py -3"
+if not defined PY set "PY=python"
+
+if /i "%~1"=="install" goto :reinstall
+set "ARGS=%*"
+if /i "%~1"=="run" set "ARGS=%ARGS:~3%"
+call :install || goto :fail
+"%VPY%" main.py --show %ARGS%
+exit /b %errorlevel%
+
+:reinstall
+if exist "%STAMP%" del "%STAMP%"
+call :install
+exit /b %errorlevel%
+
+:install
+if exist "%STAMP%" exit /b 0
+if not exist "%VPY%" (
+    echo === create .venv
+    %PY% -m venv .venv || exit /b 1
+)
+"%VPY%" -m pip install --upgrade pip || exit /b 1
+"%VPY%" -m pip install opencv-python "paho-mqtt>=2" || exit /b 1
+type nul > "%STAMP%"
+echo [OK] install done
+exit /b 0
+
+:fail
+echo [FAIL] install failed
+rem double-click: keep the window open so the error can be read
+if "%~1"=="" pause
+exit /b 1
