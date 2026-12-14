@@ -1,10 +1,22 @@
 {
-    "broker": "10.10.16.136",
-    "port": 1883,
-    "topic": "topst/camera/frame",
-    "camera": "0",
-    "width": 640,
-    "height": 480,
-    "fps": 10.0,
-    "quality": 80
+    "mqtt": {
+        "broker": "10.10.16.136",
+        "port": 1883,
+        "topic": "topst/camera/frame",
+        "reconnect_min_s": 1,
+        "reconnect_max_s": 10
+    },
+    "camera": {
+        "source": "0",
+        "width": 640,
+        "height": 480,
+        "max_read_fails": 30,
+        "read_retry_s": 0.1,
+        "reopen_s": 1.0
+    },
+    "stream": {
+        "fps": 10.0,
+        "quality": 80,
+        "report_interval_s": 5.0
+    }
 }

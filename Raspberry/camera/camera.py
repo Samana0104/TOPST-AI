@@ -5,19 +5,20 @@ import time
 import cv2
 import numpy as np
 
-MAX_READ_FAILS = 30                  # 연속 실패 시 카메라를 다시 연다
-READ_RETRY_S = 0.1                   # 읽기 실패 후 다시 읽기까지 대기
-CAMERA_REOPEN_S = 1.0
-
 
 class Camera:
-    def __init__(self, source: str, width: int, height: int) -> None:
+    def __init__(self, source: str, width: int, height: int,
+                 max_read_fails: int, read_retry_s: float, reopen_s: float) -> None:
+        """max_read_fails 번 연속 읽기 실패하면 다시 연다. 실패 후 read_retry_s, 다시 열기 전 reopen_s 만큼 쉰다."""
         self.name = source
         self.source: int | str = int(source) if source.isdecimal() else source
         # 번호나 /dev/ 장치면 라이브 카메라: 끊겨도 다시 연다. 영상 파일은 끝나면 멈춘다
         self.live = isinstance(self.source, int) or self.source.startswith("/dev/")
         self.width = width
         self.height = height
+        self.max_read_fails = max_read_fails
+        self.read_retry_s = read_retry_s
+        self.reopen_s = reopen_s
         self.fails = 0
         self.cap = self._open()
 
@@ -39,7 +40,7 @@ class Camera:
             if not self.live:
                 raise RuntimeError(f"카메라를 열 수 없음: {self.name}")
             self.cap.release()
-            time.sleep(CAMERA_REOPEN_S)
+            time.sleep(self.reopen_s)
             self.cap = self._open()
             return None
         ok, frame = self.cap.read()
@@ -47,13 +48,13 @@ class Camera:
             self.fails = 0
             return frame
         self.fails += 1
-        if self.fails >= MAX_READ_FAILS:
+        if self.fails >= self.max_read_fails:
             if not self.live:
                 raise RuntimeError(f"카메라에서 프레임을 읽을 수 없음: {self.name}")
             print(f"카메라 연결 끊김, 다시 여는 중: {self.name}")
             self.cap.release()
             self.fails = 0
-        time.sleep(READ_RETRY_S)
+        time.sleep(self.read_retry_s)
         return None
 
     def release(self) -> None:
