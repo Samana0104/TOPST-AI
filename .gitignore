@@ -41,3 +41,7 @@ logs/
 
 # VS Code CMake Tools 가 워크스페이스를 열 때 만드는 빌드 폴더 (보드 빌드는 TOPST/cpp/build 따로 사용)
 /build/
+
+# 가상 카메라 테스트용 영상·이미지 (로컬에서만 사용)
+Raspberry/samples/*
+!Raspberry/samples/.gitkeep
