@@ -56,8 +56,6 @@ class ConfigManager:
     def save(self) -> None:
         """지금 값을 파일에 쓴다."""
         values = {"mqtt": asdict(self.mqtt), "camera": asdict(self.camera), "stream": asdict(self.stream)}
-        # 임시 파일에 다 쓴 뒤 바꿔치기: 쓰는 도중 꺼져도 config.json 이 깨지지 않는다
-        # newline: 윈도우에서도 LF 로 써서 git diff 에 줄 전체가 바뀐 것처럼 보이지 않게
         tmp = self.path.with_name(f"{self.path.name}.tmp")
         tmp.write_text(json.dumps(values, indent=JSON_INDENT, ensure_ascii=False) + "\n",
                        encoding="utf-8", newline="\n")
