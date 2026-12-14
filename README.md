@@ -16,51 +16,25 @@ D3-G에서 `make -C D3G run`을 실행하고 `http://10.10.16.136:8000/`을 연�
 - AI-G의 `TOPST/`에서 Camera 1은 `./run.sh mqtt`로 실행한다. Camera 2는 변환한 화재 모델 파일을 `models/npu-fire/`에 둔 뒤 `FRAME_TOPIC=topst/camera2/frame ./run.sh mqtt ai-g-fire`로 실행한다. `run.bat deploy`의 기본 모델 배포 경로는 `models/npu/`이다.
 - 기본 클래스 순서는 작업자 안전 `helmet,no-helmet,no-vest,person,vest`, 화재 `Fire,Smoke`다. AI-G에 올린 모델의 `data.yaml` 순서가 다르면 D3-G 서버의 `CAMERA1_LABELS`, `CAMERA2_LABELS`를 해당 순서의 쉼표 구분 목록으로 지정한다.
 
-## 가상 카메라 노드 (테스트·시연용)
+## 가상 카메라 (테스트·시연용)
+
+카메라 대신 영상 파일을 반복 재생해 보낸다. `--camera` 에 번호(`0`)나 `/dev/` 장치를 주면 웹캠, 파일 경로를 주면 영상 파일이다.
 
 ### 준비
-`TOPST-AI` 저장소 안의 `Client` 폴더로 이동한 뒤 필요한 패키지를 설치한다.
-```bash
-cd <TOPST-AI 폴더 경로>/Client
-python -m pip install opencv-python paho-mqtt
-```
-
-영상·이미지로 실행할 때는 `Client/samples/` 폴더에 파일을 넣고 아래 이름으로 맞춘다. *(미디어 파일은 Git에 포함하지 않는다.)*
-- Camera 1 (작업자 안전): `samples/construction.mp4` (또는 `samples/construction.jpg`)
-- Camera 2 (화재 감시): `samples/fire.mp4` (또는 `samples/fire.jpg`)
+영상은 `Client/samples/` 폴더에 넣는다. *(미디어 파일은 Git에 포함하지 않는다.)*
+- Camera 1 (작업자 안전): `samples/construction.mp4`
+- Camera 2 (화재 감시): `samples/fire.mp4`
 
 ### 실행 (`Client/` 폴더 안에서 실행)
+윈도우 PC 는 `run.bat` 을 쓴다. 처음 실행할 때 `.venv` 를 만들고 패키지를 설치하며, 미리보기 창이 함께 뜬다.
+```bat
+:: PC 웹캠 (config.json 의 기본값)
+.\run.bat
 
-#### 1. 캠이 있을 때 (PC 웹캠)
-```bash
-python virtual_cam.py --cam 1 --source 0
+:: Camera 1 (작업자 안전)
+.\run.bat run --camera samples\construction.mp4
+
+:: Camera 2 (화재 감시)
+.\run.bat run --camera samples\fire.mp4 --topic topst/camera2/frame
 ```
-
-#### 2. 캠·파일이 없을 때 (내장 테스트 화면)
-```bash
-python virtual_cam.py --cam 1
-python virtual_cam.py --cam 2
-python virtual_cam.py --cam both
-```
-
-#### 3. 영상으로 실행할 때 (무한 반복)
-```bash
-# Camera 1 (작업자 안전)
-python virtual_cam.py --cam 1 --source samples/construction.mp4
-
-# Camera 2 (화재 감시)
-python virtual_cam.py --cam 2 --source samples/fire.mp4
-
-# Camera 1·2 동시 송출
-python virtual_cam.py --cam both --source1 samples/construction.mp4 --source2 samples/fire.mp4
-```
-
-#### 4. 이미지로 실행할 때
-```bash
-# 단일 이미지
-python virtual_cam.py --cam 1 --source samples/construction.jpg
-python virtual_cam.py --cam 2 --source samples/fire.jpg
-
-# 이미지 폴더 순환 송출
-python virtual_cam.py --cam 2 --source samples/fire_images --fps 1
-```
+Camera 1·2 를 동시에 보내려면 터미널 두 개에서 각각 실행한다.
