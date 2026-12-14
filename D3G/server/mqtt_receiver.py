@@ -14,6 +14,12 @@ RECONNECT_MIN_S = 1
 RECONNECT_MAX_S = 10
 RATE_WINDOW_S = 5.0
 STALE_S = 2.0
+# 카메라는 아무 토픽으로나 보낼 수 있어서 전체를 구독하고, 결과 토픽이 아닌 JPEG 를 영상으로 받는다
+FRAME_FILTER = "#"
+JPEG_MAGIC = b"\xff\xd8"
+# 처음 보는 토픽은 카메라로 자동 추가한다. 메모리가 끝없이 늘지 않게 개수를 막고, 끊긴 것은 지운다
+MAX_CAMERAS = 16
+DYNAMIC_CAMERA_TTL_S = 60.0
 
 
 @dataclass(frozen=True)
@@ -73,8 +79,10 @@ class MqttReceiver:
     def __init__(self, host: str, port: int, cameras: dict[str, CameraConfig], result_topic: str,
                  on_result: Callable[[dict], None] | None = None) -> None:
         self.host, self.port = host, port
-        self.cameras = cameras
+        self.cameras = dict(cameras)          # 자동 추가 카메라가 붙으므로 복사본
         self._on_result = on_result
+        self._dynamic: set[str] = set()
+        self._rejected: set[str] = set()
         self._lock = threading.Lock()
         self._states = {name: CameraState() for name in cameras}
         self._frame_cameras = {cfg.frame_topic: name for name, cfg in cameras.items()}
@@ -85,15 +93,14 @@ class MqttReceiver:
         self._result_at = 0.0
         self._results = 0
 
-        # 기존 결과 구독을 유지하고, 필터 밖에 지정된 카메라 결과 토픽만 추가한다.
+        # 결과 필터에 맞는 메시지는 결과로, 나머지는 on_message(영상)로 간다.
         result_filters = [result_topic]
         result_filters.extend(topic for topic in self._result_cameras
                               if not mqtt.topic_matches_sub(result_topic, topic))
-        self._subscriptions = [(topic, 0) for topic in (*self._frame_cameras, *result_filters)]
+        self._subscriptions = [(FRAME_FILTER, 0)]
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="topst-d3g")
         self._client.on_connect = self._on_connect
-        for topic in self._frame_cameras:
-            self._client.message_callback_add(topic, self._on_frame)
+        self._client.on_message = self._on_frame
         for topic in result_filters:
             self._client.message_callback_add(topic, self._on_result_message)
         self._client.reconnect_delay_set(min_delay=RECONNECT_MIN_S, max_delay=RECONNECT_MAX_S)
@@ -113,10 +120,16 @@ class MqttReceiver:
             client.subscribe(self._subscriptions)
 
     def _on_frame(self, client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
-        if not msg.payload:
+        # 전체를 구독하므로 영상이 아닌 메시지도 온다
+        if not msg.payload.startswith(JPEG_MAGIC):
             return
         with self._lock:
-            state = self._states[self._frame_cameras[msg.topic]]
+            name = self._frame_cameras.get(msg.topic)
+            if name is None:
+                name = self._add_camera(msg.topic)
+                if name is None:
+                    return
+            state = self._states[name]
             now = time.monotonic()
             if state.frame is None or now - state.frame_at > STALE_S:
                 state.active_since = now
@@ -125,6 +138,32 @@ class MqttReceiver:
             state.frame_at = now
             state.frame_times.append(now)
             recent_rate(state.frame_times, now)
+
+    def _add_camera(self, topic: str) -> str | None:
+        """처음 보는 영상 토픽을 카메라로 추가한다 (추론 결과 연결 없이 영상만). _lock 안에서 부른다."""
+        if len(self._states) >= MAX_CAMERAS or topic in self._states:
+            if topic not in self._rejected:
+                self._rejected.add(topic)
+                print(f"[mqtt] 카메라를 더 추가할 수 없어 무시: {topic} (최대 {MAX_CAMERAS})")
+            return None
+        self.cameras[topic] = CameraConfig(topic, "", (), frozenset())
+        self._states[topic] = CameraState()
+        self._frame_cameras[topic] = topic
+        self._dynamic.add(topic)
+        print(f"[mqtt] 새 카메라: {topic}")
+        return topic
+
+    def _drop_stale_cameras(self, now: float) -> None:
+        """영상이 오래 끊긴 자동 추가 카메라를 지운다. _lock 안에서 부른다."""
+        for name in [n for n in self._dynamic if now - self._states[n].frame_at > DYNAMIC_CAMERA_TTL_S]:
+            del self.cameras[name], self._states[name], self._frame_cameras[name]
+            self._dynamic.discard(name)
+            self._rejected.clear()           # 자리가 났으니 막혔던 토픽도 다시 받는다
+            print(f"[mqtt] 끊긴 카메라 제거: {name}")
+
+    def has_camera(self, camera: str) -> bool:
+        with self._lock:
+            return camera in self._states
 
     def _on_result_message(self, client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
         try:
@@ -164,9 +203,11 @@ class MqttReceiver:
             state.last_alert_at = time.time()
 
     def latest(self, camera: str) -> tuple[int, bytes | None]:
-        """(순번, JPEG). 순번이 같으면 새 프레임이 아니다."""
+        """(순번, JPEG). 순번이 같으면 새 프레임이 아니다. 지워진 카메라면 (0, None)."""
         with self._lock:
-            state = self._states[camera]
+            state = self._states.get(camera)
+            if state is None:
+                return 0, None
             return state.frames, state.frame
 
     def latest_result(self) -> tuple[dict | None, float | None]:
@@ -191,6 +232,7 @@ class MqttReceiver:
     def dashboard(self) -> dict:
         with self._lock:
             now = time.monotonic()
+            self._drop_stale_cameras(now)
             cameras = {}
             for name, state in self._states.items():
                 frame_age = now - state.frame_at if state.frames else None

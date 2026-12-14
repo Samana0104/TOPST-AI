@@ -185,12 +185,18 @@ function draw(panel) {
   }
 }
 
-for (const [name, title] of Object.entries(names)) {
+function cameraTitle(name) {
+  // 설정된 카메라는 이름, 자동 추가된 카메라는 토픽을 그대로 보여 준다
+  return names[name] ?? name;
+}
+
+function addPanel(name) {
+  const title = cameraTitle(name);
   const fragment = document.querySelector("#camera-panel").content.cloneNode(true);
   const section = fragment.querySelector("section");
   const select = (selector) => section.querySelector(selector);
   const panel = {
-    image: select("img"), canvas: select("canvas"), badge: select(".state"),
+    section, image: select("img"), canvas: select("canvas"), badge: select(".state"),
     placeholder: select(".placeholder"), summary: select(".summary"),
     lastAlert: select(".last-alert"), state: null, workerResult: null,
     metrics: new Map(Array.from(section.querySelectorAll("[data-metric]"), (item) => [item.dataset.metric, item])),
@@ -209,8 +215,19 @@ for (const [name, title] of Object.entries(names)) {
   };
   panels.set(name, panel);
   cameraList.append(fragment);
-  new ResizeObserver(() => draw(panel)).observe(select(".stage"));
+  panel.observer = new ResizeObserver(() => draw(panel));
+  panel.observer.observe(select(".stage"));
 }
+
+function removePanel(name) {
+  const panel = panels.get(name);
+  panel.observer.disconnect();
+  panel.image.removeAttribute("src");   // 스트림 연결을 끊는다
+  panel.section.remove();
+  panels.delete(name);
+}
+
+for (const name of Object.keys(names)) addPanel(name);
 
 function value(number, unit) {
   return number == null ? "—" : number.toLocaleString("ko-KR", {maximumFractionDigits: 2}) + unit;
@@ -244,6 +261,8 @@ function updatePanel(name, state, mqttConnected) {
     showState(panel.badge, "MQTT 연결 끊김", "warning");
   } else if (!frameLive) {
     showState(panel.badge, state.frames ? "영상 수신 중단 · 감시 불가" : "영상 수신 대기", "warning");
+  } else if (!state.labels.length) {
+    showState(panel.badge, "영상 수신 중 · 추론 연결 없음", "live");
   } else if (!workerResult) {
     const waiting = result || !state.results;
     showState(panel.badge, waiting ? "작업자 인식 결과 수신 대기" : "AI 결과 갱신 중단", "warning");
@@ -277,6 +296,8 @@ function updatePanel(name, state, mqttConnected) {
       return labelText(label) + (group ? " " + group.count + "건 · " + Math.round(group.score * 100) + "%" : " 0건");
     });
     panel.summary.textContent = "검출 " + detections.length + "건" + (parts.length ? " | " + parts.join(" / ") : "");
+  } else if (state && !state.labels.length) {
+    panel.summary.textContent = "이 카메라에 연결된 추론 결과 없음";
   } else {
     panel.summary.textContent = "현재 작업자 인식 결과 확인 불가";
   }
@@ -293,11 +314,20 @@ function render(data) {
   showState(document.querySelector("#server"), data ? "D3-G 연결됨" : "D3-G 연결 끊김", data ? "live" : "warning");
   showState(document.querySelector("#broker"), mqtt ? "MQTT 연결됨" : (data ? "MQTT 연결 끊김" : "MQTT 확인 불가"),
     mqtt ? "live" : "warning");
+  if (data) {
+    // 서버에 새로 생긴 카메라는 칸을 만들고, 사라진 카메라는 칸을 지운다
+    for (const name of Object.keys(data.cameras)) {
+      if (!panels.has(name)) addPanel(name);
+    }
+    for (const name of [...panels.keys()]) {
+      if (!(name in data.cameras)) removePanel(name);
+    }
+  }
   const messages = [];
   for (const name of panels.keys()) {
     const warnings = updatePanel(name, data?.cameras[name], mqtt);
     if (warnings.length) {
-      messages.push(names[name] + " — " + warnings.map(labelText).join(", "));
+      messages.push(cameraTitle(name) + " — " + warnings.map(labelText).join(", "));
     }
   }
   const alerts = document.querySelector("#alerts");

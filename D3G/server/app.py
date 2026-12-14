@@ -87,7 +87,8 @@ def cameras() -> dict:
 
 
 def check_camera(camera: str) -> None:
-    if camera not in CAMERAS:
+    # CAMERAS 외에 처음 보는 영상 토픽으로 자동 추가된 카메라도 있다
+    if not receiver.has_camera(camera):
         raise HTTPException(404, "등록된 카메라가 아님")
 
 
