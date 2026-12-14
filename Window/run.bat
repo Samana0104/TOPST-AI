@@ -435,7 +435,7 @@ rem ---- :send_models <host>  latest export\model_N.onnx + export\npu_N -> AI-G 
 :send_models
 set "OLD=%REMOTE_ROOT%/TOPST"
 rem back up old models\ into numbered models.prev\<n>\ so backups never overwrite each other
-%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "if [ -d %OLD%/models ]; then mkdir -p %OLD%/models.prev && IDX=1 && while [ -e %OLD%/models.prev/\$IDX ]; do IDX=\$((IDX+1)); done && cp -a %OLD%/models %OLD%/models.prev/\$IDX; fi && mkdir -p %OLD%/models" || exit /b 1
+%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "if [ -d %OLD%/models ]; then mkdir -p %OLD%/models.prev && IDX=1 && while [ -e %OLD%/models.prev/$IDX ]; do IDX=$((IDX+1)); done && cp -a %OLD%/models %OLD%/models.prev/$IDX; fi && mkdir -p %OLD%/models" || exit /b 1
 echo   old models -^> ~/%OLD%/models.prev/^<n^>
 if exist "!DEPLOY_ONNX!" (
     %RUN% scp %SSH_OPTS% "!DEPLOY_ONNX!" %BOARD_USER%@%1:%REMOTE_ROOT%/TOPST/models/model.onnx || exit /b 1
