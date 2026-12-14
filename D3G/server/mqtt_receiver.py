@@ -1,55 +1,130 @@
-"""MQTT 수신: Raspberry Pi 카메라의 JPEG 프레임과 AI-G 의 추론 결과. 둘 다 최신 1개만 들고 있는다."""
+"""카메라별 최신 JPEG, 추론 결과 및 MQTT 수신 지표."""
 import json
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
-from typing import Any, Optional, Tuple
+from dataclasses import dataclass, field
+from typing import Any
 
 import paho.mqtt.client as mqtt
 
+
 RECONNECT_MIN_S = 1
 RECONNECT_MAX_S = 10
+RATE_WINDOW_S = 5.0
+STALE_S = 2.0
+
+
+@dataclass(frozen=True)
+class CameraConfig:
+    frame_topic: str
+    result_topic: str
+    labels: tuple[str, ...]
+    alert_labels: frozenset[str]
+
+
+@dataclass
+class CameraState:
+    frame: bytes | None = None
+    frames: int = 0
+    frame_at: float = 0.0
+    active_since: float = 0.0
+    result: dict | None = None
+    results: int = 0
+    result_at: float = 0.0
+    last_alert_at: float | None = None
+    frame_times: deque[float] = field(default_factory=deque)
+    result_times: deque[float] = field(default_factory=deque)
+
+
+def recent_rate(times: deque[float], now: float) -> float:
+    while times and now - times[0] >= RATE_WINDOW_S:
+        times.popleft()
+    return round(len(times) / RATE_WINDOW_S, 1)
+
+
+def valid_detection(detection: Any) -> bool:
+    if not isinstance(detection, dict):
+        return False
+    cls = detection.get("cls")
+    score = detection.get("score")
+    box = detection.get("box")
+    return (
+        type(cls) is int and cls >= 0
+        and type(score) in (int, float) and 0 <= score <= 1
+        and isinstance(box, list) and len(box) == 4
+        and all(type(value) in (int, float) and abs(value) <= 2**31 for value in box)
+    )
+
+
+def valid_result(result: dict) -> bool:
+    width, height = result.get("width"), result.get("height")
+    infer_ms, detections = result.get("infer_ms"), result.get("detections")
+    return (
+        type(width) is int and 0 < width <= 2**31
+        and type(height) is int and 0 < height <= 2**31
+        and type(infer_ms) in (int, float) and 0 <= infer_ms <= 2**31
+        and isinstance(detections, list) and all(valid_detection(d) for d in detections)
+    )
 
 
 class MqttReceiver:
-    def __init__(self, host: str, port: int, frame_topic: str, result_topic: str,
-                 on_result: Optional[Callable[[dict], None]] = None) -> None:
+    def __init__(self, host: str, port: int, cameras: dict[str, CameraConfig], result_topic: str,
+                 on_result: Callable[[dict], None] | None = None) -> None:
         self.host, self.port = host, port
-        self.frame_topic, self.result_topic = frame_topic, result_topic
+        self.cameras = cameras
         self._on_result = on_result
         self._lock = threading.Lock()
-        self._frame: Optional[bytes] = None
-        self._seq = 0
-        self._received_at = 0.0
-        self._result: Optional[dict] = None
+        self._states = {name: CameraState() for name in cameras}
+        self._frame_cameras = {cfg.frame_topic: name for name, cfg in cameras.items()}
+        self._result_cameras = {cfg.result_topic: name for name, cfg in cameras.items()}
+        if len(self._frame_cameras) != len(cameras) or len(self._result_cameras) != len(cameras):
+            raise ValueError("카메라별 영상 및 추론 결과 토픽은 서로 달라야 함")
+        self._result: dict | None = None
         self._result_at = 0.0
         self._results = 0
 
+        # 기존 결과 구독을 유지하고, 필터 밖에 지정된 카메라 결과 토픽만 추가한다.
+        result_filters = [result_topic]
+        result_filters.extend(topic for topic in self._result_cameras
+                              if not mqtt.topic_matches_sub(result_topic, topic))
+        self._subscriptions = [(topic, 0) for topic in (*self._frame_cameras, *result_filters)]
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="topst-d3g")
         self._client.on_connect = self._on_connect
-        self._client.message_callback_add(frame_topic, self._on_frame)
-        self._client.message_callback_add(result_topic, self._on_result_message)
+        for topic in self._frame_cameras:
+            self._client.message_callback_add(topic, self._on_frame)
+        for topic in result_filters:
+            self._client.message_callback_add(topic, self._on_result_message)
         self._client.reconnect_delay_set(min_delay=RECONNECT_MIN_S, max_delay=RECONNECT_MAX_S)
 
     def start(self) -> None:
-        # connect_async + loop_start: 브로커가 늦게 떠도 서버는 뜨고, 백그라운드에서 재연결한다
+        # 브로커가 늦게 떠도 서버는 뜨고, 백그라운드에서 재연결한다.
         self._client.connect_async(self.host, self.port)
         self._client.loop_start()
 
     def stop(self) -> None:
-        self._client.loop_stop()
         self._client.disconnect()
+        self._client.loop_stop()
 
     def _on_connect(self, client: mqtt.Client, userdata: Any, flags: Any, reason_code: Any,
                     properties: Any) -> None:
-        # 재연결 때도 다시 구독해야 한다
-        client.subscribe([(self.frame_topic, 0), (self.result_topic, 0)])
+        if not reason_code.is_failure:
+            client.subscribe(self._subscriptions)
 
     def _on_frame(self, client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
+        if not msg.payload:
+            return
         with self._lock:
-            self._frame = msg.payload
-            self._seq += 1
-            self._received_at = time.monotonic()
+            state = self._states[self._frame_cameras[msg.topic]]
+            now = time.monotonic()
+            if state.frame is None or now - state.frame_at > STALE_S:
+                state.active_since = now
+            state.frame = msg.payload
+            state.frames += 1
+            state.frame_at = now
+            state.frame_times.append(now)
+            recent_rate(state.frame_times, now)
 
     def _on_result_message(self, client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
         try:
@@ -60,34 +135,81 @@ class MqttReceiver:
         if not isinstance(result, dict):
             print(f"[mqtt] 결과 형식 아님: {msg.topic}")
             return
+
+        camera = self._result_cameras.get(msg.topic)
         with self._lock:
+            now = time.monotonic()
             self._result = result
-            self._result_at = time.monotonic()
+            self._result_at = now
             self._results += 1
+            if camera is not None and valid_result(result):
+                self._record_camera_result(camera, result, now)
         if self._on_result is not None:
             self._on_result(result)
 
-    def latest(self) -> Tuple[int, Optional[bytes]]:
+    def _record_camera_result(self, camera: str, result: dict, now: float) -> None:
+        state = self._states[camera]
+        config = self.cameras[camera]
+        # 화면은 추론 규격에 정의된 필드만 사용한다.
+        state.result = {key: result[key] for key in ("width", "height", "infer_ms")}
+        state.result["detections"] = [
+            {key: d[key] for key in ("cls", "score", "box")} for d in result["detections"]
+        ]
+        state.results += 1
+        state.result_at = now
+        state.result_times.append(now)
+        recent_rate(state.result_times, now)
+        if any(d["cls"] < len(config.labels) and config.labels[d["cls"]] in config.alert_labels
+               for d in result["detections"]):
+            state.last_alert_at = time.time()
+
+    def latest(self, camera: str) -> tuple[int, bytes | None]:
         """(순번, JPEG). 순번이 같으면 새 프레임이 아니다."""
         with self._lock:
-            return self._seq, self._frame
+            state = self._states[camera]
+            return state.frames, state.frame
 
-    def latest_result(self) -> Tuple[Optional[dict], Optional[float]]:
-        """(최근 추론 결과, 받은 지 몇 초)."""
+    def latest_result(self) -> tuple[dict | None, float | None]:
         with self._lock:
             if self._result is None:
                 return None, None
             return self._result, time.monotonic() - self._result_at
 
-    def status(self) -> dict:
+    def status(self, camera: str) -> dict:
+        """기존 /health 응답에 쓰는 전체 결과 수와 기본 카메라 상태."""
         with self._lock:
+            state = self._states[camera]
             now = time.monotonic()
-            frame_age = now - self._received_at if self._frame is not None else None
-            result_age = now - self._result_at if self._result is not None else None
             return {
                 "mqtt_connected": self._client.is_connected(),
-                "frames": self._seq,
-                "last_frame_age_s": round(frame_age, 2) if frame_age is not None else None,
+                "frames": state.frames,
+                "last_frame_age_s": round(now - state.frame_at, 2) if state.frames else None,
                 "results": self._results,
-                "last_result_age_s": round(result_age, 2) if result_age is not None else None,
+                "last_result_age_s": round(now - self._result_at, 2) if self._results else None,
             }
+
+    def dashboard(self) -> dict:
+        with self._lock:
+            now = time.monotonic()
+            cameras = {}
+            for name, state in self._states.items():
+                frame_age = now - state.frame_at if state.frames else None
+                result_age = now - state.result_at if state.results else None
+                frame_live = frame_age is not None and frame_age <= STALE_S
+                result_live = (frame_live and result_age is not None and result_age <= STALE_S
+                               and state.result_at >= state.active_since)
+                cameras[name] = {
+                    "frames": state.frames,
+                    "frame_fps": recent_rate(state.frame_times, now),
+                    "frame_age_s": round(frame_age, 2) if frame_age is not None else None,
+                    "frame_live": frame_live,
+                    "results": state.results,
+                    "result_fps": recent_rate(state.result_times, now),
+                    "result_age_s": round(result_age, 2) if result_age is not None else None,
+                    "result_live": result_live,
+                    "result": state.result,
+                    "last_alert_at": state.last_alert_at,
+                    "labels": self.cameras[name].labels,
+                    "alert_labels": sorted(self.cameras[name].alert_labels),
+                }
+            return {"mqtt_connected": self._client.is_connected(), "cameras": cameras}

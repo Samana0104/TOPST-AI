@@ -12,7 +12,9 @@ if [ $# -eq 0 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
   ./run.sh <board> <image> --dump             outputs/ 에 텐서 덤프
   ./run.sh mqtt [board]                       상주: D3-G 카메라 프레임 추론 -> topst/<board>/result
   BROKER=10.10.16.136 ./run.sh mqtt           브로커 주소 바꾸기
-board: boards/*.json 의 이름 (ai-g, ai-g-cpu)
+  FRAME_TOPIC=topst/camera2/frame ./run.sh mqtt ai-g-fire
+                                              Camera 2 영상으로 화재 추론
+board: boards/*.json 의 이름 (ai-g, ai-g-cpu, ai-g-fire)
 EOF
     exit 0
 fi

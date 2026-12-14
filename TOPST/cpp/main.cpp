@@ -7,6 +7,7 @@
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <memory>
@@ -88,9 +89,12 @@ int ServeMqtt(const KTopst::TConfig& cfg, const std::string& host, const int por
     std::signal(SIGTERM, OnStopSignal);
 
     const std::unique_ptr<KTopst::TBackend> backend = KTopst::CreateBackend(cfg);
-    KTopst::TMqttClient mqtt(host, port, "topst-" + cfg.board, FRAME_TOPIC);
+    const char* configuredFrameTopic = std::getenv("FRAME_TOPIC");
+    const std::string frameTopic = configuredFrameTopic != nullptr && *configuredFrameTopic != '\0'
+        ? configuredFrameTopic : FRAME_TOPIC;
+    KTopst::TMqttClient mqtt(host, port, "topst-" + cfg.board, frameTopic);
     const std::string resultTopic = RESULT_TOPIC_PREFIX + cfg.board + "/result";
-    std::cerr << "[" << cfg.board << "] mqtt://" << host << ":" << port << "  " << FRAME_TOPIC << " -> "
+    std::cerr << "[" << cfg.board << "] mqtt://" << host << ":" << port << "  " << frameTopic << " -> "
               << resultTopic << "  (Ctrl+C 로 종료)\n";
 
     std::vector<uint8_t> jpg;

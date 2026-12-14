@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TOPST 관제</title>
+<style>
+:root {
+  color-scheme: dark;
+  font-family: system-ui, "Malgun Gothic", sans-serif;
+  color: #ecf3f9;
+  background: #111820;
+  --muted: #a5b5c5;
+  --border: #344353;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1440px; margin: auto; padding: clamp(16px, 3vw, 36px); }
+header, .camera-heading, .links { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+header, .camera-heading { justify-content: space-between; }
+h1, h2 { margin: 0; }
+h1 { font-size: 1.65rem; }
+h2 { font-size: 1.05rem; }
+.links { font-size: .88rem; }
+.connection, .state { color: var(--muted); }
+[data-state="live"] { color: #7ee5ba; }
+[data-state="warning"] { color: #ffb080; }
+#alerts { margin: 16px 0; padding: 12px 16px; background: #402722; color: #ffd2bd; border-radius: 8px; }
+.cameras { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 20px; }
+.camera { overflow: hidden; background: #1b2530; border: 1px solid var(--border); border-radius: 12px; }
+.camera-heading { padding: 14px 16px; }
+.state { font-size: .85rem; }
+.stage { position: relative; aspect-ratio: 4 / 3; background: #090e14; }
+.stage img, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.stage img { object-fit: contain; }
+.stage canvas { pointer-events: none; }
+.placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+[hidden] { display: none !important; }
+.details { padding: 14px 16px 16px; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 12px; margin: 0; }
+dt { color: var(--muted); font-size: .78rem; }
+dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+.summary { border-top: 1px solid var(--border); margin: 14px 0 0; padding-top: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.last-alert { color: var(--muted); font-size: .8rem; margin: 8px 0 0; }
+@media (max-width: 750px) { .cameras { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>TOPST 관제</h1>
+    <div class="links" aria-live="polite">
+      <span class="connection" id="server">D3-G 확인 중</span>
+      <span class="connection" id="broker">MQTT 확인 중</span>
+    </div>
+  </header>
+  <div id="alerts" role="status" hidden></div>
+  <div class="cameras" id="cameras"></div>
+</main>
+<template id="camera-panel">
+  <section class="camera">
+    <div class="camera-heading"><h2></h2><span class="state" aria-live="polite">수신 대기</span></div>
+    <div class="stage">
+      <img alt="" hidden>
+      <canvas aria-hidden="true" hidden></canvas>
+      <div class="placeholder">영상 수신 대기</div>
+    </div>
+    <div class="details">
+      <dl class="metrics">
+        <div><dt title="최근 5초 기준">영상 수신률</dt><dd data-metric="frame-rate">—</dd></div>
+        <div><dt>누적 수신 프레임</dt><dd data-metric="frames">—</dd></div>
+        <div><dt>마지막 프레임</dt><dd data-metric="frame-age">—</dd></div>
+        <div><dt title="최근 5초 기준">추론 결과 수신률</dt><dd data-metric="result-rate">—</dd></div>
+        <div><dt>최근 추론 시간</dt><dd data-metric="infer-time">—</dd></div>
+        <div><dt>마지막 추론 결과</dt><dd data-metric="result-age">—</dd></div>
+      </dl>
+      <p class="summary">추론 결과 수신 대기</p>
+      <p class="last-alert">마지막 위험 감지 —</p>
+    </div>
+  </section>
+</template>
+<script>
+const POLL_MS = 250;
+const names = {
+  camera1: "Camera 1 · 작업자 안전",
+  camera2: "Camera 2 · 화재 감시",
+};
+const labels = new Map(Object.entries({
+  helmet: "안전모", "no-helmet": "안전모 미착용", "no-vest": "안전조끼 미착용",
+  person: "작업자", vest: "안전조끼", Fire: "불꽃", Smoke: "연기",
+}));
+const cameraList = document.querySelector("#cameras");
+const panels = new Map();
+
+function labelText(label) {
+  return labels.get(label) ?? label;
+}
+
+function detectionLabel(state, detection) {
+  return state.labels[detection.cls] ?? ("클래스 " + detection.cls);
+}
+
+function draw(panel) {
+  const {image, canvas, state} = panel;
+  const result = state?.result_live ? state.result : null;
+  const ready = result && !image.hidden && image.naturalWidth && image.naturalHeight;
+  canvas.hidden = !ready;
+  if (!ready) return;
+
+  const scale = window.devicePixelRatio || 1;
+  const width = Math.round(canvas.clientWidth * scale);
+  const height = Math.round(canvas.clientHeight * scale);
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  const context = canvas.getContext("2d");
+  context.clearRect(0, 0, width, height);
+
+  // object-fit: contain으로 가운데 정렬된 영상 영역에 박스를 맞춘다.
+  const fit = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+  const imageWidth = image.naturalWidth * fit;
+  const imageHeight = image.naturalHeight * fit;
+  const sx = imageWidth / result.width;
+  const sy = imageHeight / result.height;
+  const ox = (width - imageWidth) / 2;
+  const oy = (height - imageHeight) / 2;
+  context.lineWidth = 2 * scale;
+  context.font = (13 * scale) + "px system-ui";
+  for (const detection of result.detections) {
+    const label = detectionLabel(state, detection);
+    const [x1, y1, x2, y2] = detection.box;
+    const x = ox + x1 * sx;
+    const y = oy + y1 * sy;
+    const color = state.alert_labels.includes(label) ? "#ff895e" : "#7ee5ba";
+    context.strokeStyle = color;
+    context.strokeRect(x, y, (x2 - x1) * sx, (y2 - y1) * sy);
+    const caption = labelText(label) + " " + Math.round(detection.score * 100) + "%";
+    const textY = Math.max(oy + 15 * scale, y);
+    context.fillStyle = "#10151c";
+    context.fillRect(x, textY - 15 * scale, context.measureText(caption).width + 6 * scale, 17 * scale);
+    context.fillStyle = color;
+    context.fillText(caption, x + 3 * scale, textY - 2 * scale);
+  }
+}
+
+for (const [name, title] of Object.entries(names)) {
+  const fragment = document.querySelector("#camera-panel").content.cloneNode(true);
+  const section = fragment.querySelector("section");
+  const select = (selector) => section.querySelector(selector);
+  const panel = {
+    image: select("img"), canvas: select("canvas"), badge: select(".state"),
+    placeholder: select(".placeholder"), summary: select(".summary"),
+    lastAlert: select(".last-alert"), state: null,
+    metrics: new Map(Array.from(section.querySelectorAll("[data-metric]"), (item) => [item.dataset.metric, item])),
+  };
+  select("h2").textContent = title;
+  panel.image.alt = title + " 영상";
+  panel.image.onload = () => draw(panel);
+  panel.image.onerror = () => {
+    if (!panel.image.hasAttribute("src")) return;
+    panel.image.removeAttribute("src");
+    panel.image.hidden = true;
+    panel.placeholder.hidden = false;
+    panel.placeholder.textContent = "영상 스트림 재연결 중";
+    draw(panel);
+  };
+  panels.set(name, panel);
+  cameraList.append(fragment);
+  new ResizeObserver(() => draw(panel)).observe(select(".stage"));
+}
+
+function value(number, unit) {
+  return number == null ? "—" : number.toLocaleString("ko-KR", {maximumFractionDigits: 2}) + unit;
+}
+
+function showState(element, text, state) {
+  if (element.textContent !== text) element.textContent = text;
+  element.dataset.state = state;
+}
+
+function updatePanel(name, state, mqttConnected) {
+  const panel = panels.get(name);
+  panel.state = state;
+  const frameLive = Boolean(state?.frame_live && mqttConnected);
+  const resultLive = Boolean(frameLive && state.result_live);
+  const result = resultLive ? state.result : null;
+  const detections = result?.detections ?? [];
+  const groups = new Map();
+  for (const detection of detections) {
+    const label = detectionLabel(state, detection);
+    const group = groups.get(label) ?? {count: 0, score: 0};
+    group.count++;
+    group.score = Math.max(group.score, detection.score);
+    groups.set(label, group);
+  }
+  const warnings = [...groups.keys()].filter((label) => state.alert_labels.includes(label));
+  if (!state) {
+    showState(panel.badge, "서버 상태 확인 불가", "warning");
+  } else if (!mqttConnected) {
+    showState(panel.badge, "MQTT 연결 끊김", "warning");
+  } else if (!frameLive) {
+    showState(panel.badge, state.frames ? "영상 수신 중단 · 감시 불가" : "영상 수신 대기", "warning");
+  } else if (!resultLive) {
+    showState(panel.badge, state.results ? "AI 결과 갱신 중단" : "AI 결과 수신 대기", "warning");
+  } else {
+    showState(panel.badge, warnings.length ? "위험 감지" : "감시 중", warnings.length ? "warning" : "live");
+  }
+
+  panel.image.hidden = !frameLive;
+  panel.placeholder.hidden = frameLive;
+  if (frameLive && !panel.image.hasAttribute("src")) {
+    panel.image.src = "/stream?camera=" + encodeURIComponent(name);
+  } else if (!frameLive) {
+    panel.image.removeAttribute("src");
+    panel.placeholder.textContent = panel.badge.textContent;
+  }
+
+  const metrics = [
+    ["frame-rate", state?.frame_fps, " FPS"], ["frames", state?.frames, " 장"],
+    ["frame-age", state?.frame_age_s, "초 전"], ["result-rate", state?.result_fps, " 건/s"],
+    ["infer-time", state?.result?.infer_ms, " ms"], ["result-age", state?.result_age_s, "초 전"],
+  ];
+  for (const [metric, number, unit] of metrics) {
+    panel.metrics.get(metric).textContent = value(number, unit);
+  }
+  if (resultLive) {
+    const display = new Set([...state.alert_labels.filter((label) => state.labels.includes(label)), ...groups.keys()]);
+    const parts = Array.from(display, (label) => {
+      const group = groups.get(label);
+      return labelText(label) + (group ? " " + group.count + "건 · " + Math.round(group.score * 100) + "%" : " 0건");
+    });
+    panel.summary.textContent = "검출 " + detections.length + "건" + (parts.length ? " | " + parts.join(" / ") : "");
+  } else {
+    panel.summary.textContent = "현재 검출 결과 확인 불가";
+  }
+  panel.lastAlert.textContent = "마지막 위험 감지 " + (state?.last_alert_at == null
+    ? "—" : new Date(state.last_alert_at * 1000).toLocaleString("ko-KR"));
+  draw(panel);
+  return warnings;
+}
+
+function render(data) {
+  const mqtt = Boolean(data?.mqtt_connected);
+  showState(document.querySelector("#server"), data ? "D3-G 연결됨" : "D3-G 연결 끊김", data ? "live" : "warning");
+  showState(document.querySelector("#broker"), mqtt ? "MQTT 연결됨" : (data ? "MQTT 연결 끊김" : "MQTT 확인 불가"),
+    mqtt ? "live" : "warning");
+  const messages = [];
+  for (const name of panels.keys()) {
+    const warnings = updatePanel(name, data?.cameras[name], mqtt);
+    if (warnings.length) {
+      const prefix = name === "camera2" ? " · 화재 의심" : "";
+      messages.push(names[name] + prefix + " — " + warnings.map(labelText).join(", "));
+    }
+  }
+  const alerts = document.querySelector("#alerts");
+  const message = messages.join(" | ");
+  alerts.hidden = !message;
+  if (alerts.textContent !== message) alerts.textContent = message;
+}
+
+async function poll() {
+  const request = new AbortController();
+  const timeout = setTimeout(() => request.abort(), 3000);
+  try {
+    const response = await fetch("/cameras", {cache: "no-store", signal: request.signal});
+    if (!response.ok) throw new Error("카메라 상태 조회 실패");
+    render(await response.json());
+  } catch {
+    render(null);
+  } finally {
+    clearTimeout(timeout);
+    setTimeout(poll, POLL_MS);
+  }
+}
+
+poll();
+</script>
+</body>
+</html>

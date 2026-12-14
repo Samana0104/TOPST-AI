@@ -3,7 +3,7 @@
 #   make run       카메라 전송 시작 (필요하면 install 먼저 자동 실행)
 #   make clean     가상환경/캐시 삭제
 #
-# 옵션: make run BROKER=10.10.16.136 CAMERA=0 FPS=10
+# 옵션: make run BROKER=10.10.16.136 CAMERA=0 FPS=10 TOPIC=topst/camera/frame
 
 PYTHON ?= python3
 VENV   := .venv
@@ -13,6 +13,7 @@ STAMP  := $(VENV)/.installed
 BROKER ?= 10.10.16.136
 CAMERA ?= 0
 FPS    ?= 10
+TOPIC  ?= topst/camera/frame
 
 .PHONY: help install run clean
 
@@ -31,7 +32,7 @@ $(STAMP): requirements.txt | $(BIN)/python
 install: $(STAMP)
 
 run: $(STAMP)
-	$(BIN)/python main.py --broker $(BROKER) --camera $(CAMERA) --fps $(FPS)
+	$(BIN)/python main.py --broker $(BROKER) --camera $(CAMERA) --fps $(FPS) --topic $(TOPIC)
 
 clean:
 	rm -rf $(VENV)

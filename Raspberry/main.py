@@ -11,11 +11,20 @@ import paho.mqtt.client as mqtt
 D3G_BROKER = "10.10.16.136"
 FRAME_TOPIC = "topst/camera/frame"   # D3G/server/app.py, TOPST/cpp/main.cpp 의 FRAME_TOPIC 과 같아야 한다
 REPORT_INTERVAL_S = 5.0
-MAX_READ_FAILS = 30                  # 연속으로 이만큼 못 읽으면 카메라가 빠진 것으로 보고 종료
+MAX_READ_FAILS = 30                  # 연속 실패 시 카메라를 다시 연다
 READ_RETRY_S = 0.1                   # 읽기 실패 후 다시 읽기까지 대기
+CAMERA_REOPEN_S = 1.0
 RECONNECT_MIN_S = 1
 RECONNECT_MAX_S = 10
 BYTES_PER_KB = 1024
+
+
+def open_camera(source: int | str, width: int, height: int) -> cv2.VideoCapture:
+    cap = cv2.VideoCapture(source)
+    if cap.isOpened():
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+    return cap
 
 
 def main() -> None:
@@ -33,13 +42,11 @@ def main() -> None:
     args = ap.parse_args()
 
     source = int(args.camera) if args.camera.isdecimal() else args.camera
-    cap = cv2.VideoCapture(source)
-    if not cap.isOpened():
-        sys.exit(f"카메라를 열 수 없음: {args.camera}")
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, args.width)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, args.height)
+    live_camera = isinstance(source, int) or source.startswith("/dev/")
+    cap = open_camera(source, args.width, args.height)
 
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="topst-camera")
+    # 브로커가 서로 다른 ID를 부여해야 카메라 두 대가 동시에 접속할 수 있다.
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     client.on_connect = lambda c, u, f, rc, p: print(f"[mqtt] 연결됨 {args.broker}:{args.port} ({rc})")
     client.on_disconnect = lambda c, u, f, rc, p: print(f"[mqtt] 연결 끊김 ({rc})")
     client.reconnect_delay_set(min_delay=RECONNECT_MIN_S, max_delay=RECONNECT_MAX_S)
@@ -53,12 +60,23 @@ def main() -> None:
     print(f"카메라 {args.camera} -> mqtt://{args.broker}:{args.port}/{args.topic}  (Ctrl+C 로 종료)")
     try:
         while True:
+            if not cap.isOpened():
+                if not live_camera:
+                    sys.exit(f"카메라를 열 수 없음: {args.camera}")
+                cap.release()
+                time.sleep(CAMERA_REOPEN_S)
+                cap = open_camera(source, args.width, args.height)
+                continue
             started = time.monotonic()
             ok, frame = cap.read()
             if not ok:
                 fails += 1
                 if fails >= MAX_READ_FAILS:
-                    sys.exit(f"카메라에서 프레임을 읽을 수 없음: {args.camera}")
+                    if not live_camera:
+                        sys.exit(f"카메라에서 프레임을 읽을 수 없음: {args.camera}")
+                    print(f"카메라 연결 끊김, 다시 여는 중: {args.camera}")
+                    cap.release()
+                    fails = 0
                 time.sleep(READ_RETRY_S)
                 continue
             fails = 0
