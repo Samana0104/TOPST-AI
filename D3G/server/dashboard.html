@@ -23,6 +23,19 @@ h1 { font-size: 1.65rem; }
 h2 { font-size: 1.05rem; }
 .links { font-size: .88rem; }
 .connection, .state { color: var(--muted); }
+.modes { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 18px; }
+.modes p { margin: 0; font-size: .88rem; }
+.modes small { color: var(--muted); }
+.mode-buttons { display: inline-flex; gap: 4px; }
+.mode-buttons button {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #1b2530;
+  color: var(--muted);
+  font: inherit;
+}
+.mode-buttons button[aria-pressed="true"] { border-color: #7d94a9; color: #ecf3f9; }
 [data-state="live"] { color: #7ee5ba; }
 [data-state="warning"] { color: #ffb080; }
 #alerts { margin: 16px 0; padding: 12px 16px; background: #402722; color: #ffd2bd; border-radius: 8px; }
@@ -54,6 +67,15 @@ dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
       <span class="connection" id="broker">MQTT 확인 중</span>
     </div>
   </header>
+  <section class="modes" aria-label="공통 감시 모드">
+    <p>기본 모드 · 작업자 인식</p>
+    <p id="fire-mode">추가 모드 · 화재 감시</p>
+    <div class="mode-buttons" role="group" aria-labelledby="fire-mode" aria-describedby="mode-note">
+      <button type="button" aria-pressed="true" disabled>OFF</button>
+      <button type="button" aria-pressed="false" disabled>ON</button>
+    </div>
+    <small id="mode-note">모델 제어 연결 예정</small>
+  </section>
   <div id="alerts" role="status" hidden></div>
   <div class="cameras" id="cameras"></div>
 </main>
@@ -82,13 +104,14 @@ dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
 <script>
 const POLL_MS = 250;
 const names = {
-  camera1: "Camera 1 · 작업자 안전",
-  camera2: "Camera 2 · 화재 감시",
+  camera1: "Camera 1 · 작업자 인식",
+  camera2: "Camera 2 · 작업자 인식",
 };
 const labels = new Map(Object.entries({
   helmet: "안전모", "no-helmet": "안전모 미착용", "no-vest": "안전조끼 미착용",
-  person: "작업자", vest: "안전조끼", Fire: "불꽃", Smoke: "연기",
+  person: "작업자", vest: "안전조끼",
 }));
+const fireLabels = new Set(["fire", "smoke"]);
 const cameraList = document.querySelector("#cameras");
 const panels = new Map();
 
@@ -100,9 +123,12 @@ function detectionLabel(state, detection) {
   return state.labels[detection.cls] ?? ("클래스 " + detection.cls);
 }
 
+function isWorkerLabel(label) {
+  return !fireLabels.has(label.toLowerCase());
+}
+
 function draw(panel) {
-  const {image, canvas, state} = panel;
-  const result = state?.result_live ? state.result : null;
+  const {image, canvas, state, workerResult: result} = panel;
   const ready = result && !image.hidden && image.naturalWidth && image.naturalHeight;
   canvas.hidden = !ready;
   if (!ready) return;
@@ -149,7 +175,7 @@ for (const [name, title] of Object.entries(names)) {
   const panel = {
     image: select("img"), canvas: select("canvas"), badge: select(".state"),
     placeholder: select(".placeholder"), summary: select(".summary"),
-    lastAlert: select(".last-alert"), state: null,
+    lastAlert: select(".last-alert"), state: null, workerResult: null,
     metrics: new Map(Array.from(section.querySelectorAll("[data-metric]"), (item) => [item.dataset.metric, item])),
   };
   select("h2").textContent = title;
@@ -181,9 +207,10 @@ function updatePanel(name, state, mqttConnected) {
   const panel = panels.get(name);
   panel.state = state;
   const frameLive = Boolean(state?.frame_live && mqttConnected);
-  const resultLive = Boolean(frameLive && state.result_live);
-  const result = resultLive ? state.result : null;
-  const detections = result?.detections ?? [];
+  const result = frameLive && state.result_live ? state.result : null;
+  const workerResult = result && state.labels.some(isWorkerLabel);
+  const detections = workerResult ? result.detections.filter((d) => isWorkerLabel(detectionLabel(state, d))) : [];
+  panel.workerResult = workerResult ? {...result, detections} : null;
   const groups = new Map();
   for (const detection of detections) {
     const label = detectionLabel(state, detection);
@@ -199,8 +226,9 @@ function updatePanel(name, state, mqttConnected) {
     showState(panel.badge, "MQTT 연결 끊김", "warning");
   } else if (!frameLive) {
     showState(panel.badge, state.frames ? "영상 수신 중단 · 감시 불가" : "영상 수신 대기", "warning");
-  } else if (!resultLive) {
-    showState(panel.badge, state.results ? "AI 결과 갱신 중단" : "AI 결과 수신 대기", "warning");
+  } else if (!workerResult) {
+    const waiting = result || !state.results;
+    showState(panel.badge, waiting ? "작업자 인식 결과 수신 대기" : "AI 결과 갱신 중단", "warning");
   } else {
     showState(panel.badge, warnings.length ? "위험 감지" : "감시 중", warnings.length ? "warning" : "live");
   }
@@ -222,16 +250,20 @@ function updatePanel(name, state, mqttConnected) {
   for (const [metric, number, unit] of metrics) {
     panel.metrics.get(metric).textContent = value(number, unit);
   }
-  if (resultLive) {
-    const display = new Set([...state.alert_labels.filter((label) => state.labels.includes(label)), ...groups.keys()]);
+  if (workerResult) {
+    const display = new Set([
+      ...state.alert_labels.filter((label) => state.labels.includes(label) && isWorkerLabel(label)), ...groups.keys(),
+    ]);
     const parts = Array.from(display, (label) => {
       const group = groups.get(label);
       return labelText(label) + (group ? " " + group.count + "건 · " + Math.round(group.score * 100) + "%" : " 0건");
     });
     panel.summary.textContent = "검출 " + detections.length + "건" + (parts.length ? " | " + parts.join(" / ") : "");
   } else {
-    panel.summary.textContent = "현재 검출 결과 확인 불가";
+    panel.summary.textContent = "현재 작업자 인식 결과 확인 불가";
   }
+  // 서버의 시각에는 화재 모델의 감지도 포함될 수 있다.
+  panel.lastAlert.hidden = Boolean(state?.alert_labels.some((label) => !isWorkerLabel(label)));
   panel.lastAlert.textContent = "마지막 위험 감지 " + (state?.last_alert_at == null
     ? "—" : new Date(state.last_alert_at * 1000).toLocaleString("ko-KR"));
   draw(panel);
@@ -247,8 +279,7 @@ function render(data) {
   for (const name of panels.keys()) {
     const warnings = updatePanel(name, data?.cameras[name], mqtt);
     if (warnings.length) {
-      const prefix = name === "camera2" ? " · 화재 의심" : "";
-      messages.push(names[name] + prefix + " — " + warnings.map(labelText).join(", "));
+      messages.push(names[name] + " — " + warnings.map(labelText).join(", "));
     }
   }
   const alerts = document.querySelector("#alerts");
