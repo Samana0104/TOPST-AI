@@ -5,7 +5,6 @@
     http://<D3-G IP>:8000/docs     API 문서
 """
 import asyncio
-import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,6 +12,7 @@ from pathlib import Path
 from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 
+from .config import ConfigManager
 from .mqtt_receiver import INFERENCE_MODE_TOPIC, MqttReceiver
 
 # 카메라·라벨은 설정하지 않는다: 영상 토픽이 들어오면 카메라가 추가되고, 라벨은 AI-G 결과에 실려 온다
@@ -21,17 +21,11 @@ DASHBOARD_HTML = Path(__file__).with_name("dashboard.html")
 STREAM_POLL_S = 0.02
 
 
-def load_config(path: Path) -> dict:
-    """config.json 의 mqtt 설정 (broker, port, result_topic). 잘못되면 이유를 보여 주고 종료."""
-    try:
-        mqtt = json.loads(path.read_text(encoding="utf-8"))["mqtt"]
-        return {"broker": str(mqtt["broker"]), "port": int(mqtt["port"]), "result_topic": str(mqtt["result_topic"])}
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        raise SystemExit(f"설정 파일 오류 ({path}): {type(e).__name__}: {e}") from e
-
-
-CONFIG = load_config(CONFIG_PATH)
-receiver = MqttReceiver(CONFIG["broker"], CONFIG["port"], CONFIG["result_topic"], INFERENCE_MODE_TOPIC)
+try:
+    config = ConfigManager(CONFIG_PATH)
+except RuntimeError as err:
+    raise SystemExit(str(err)) from err   # 설정 오류는 traceback 없이 이유만 보여 주고 종료
+receiver = MqttReceiver(config.mqtt.broker, config.mqtt.port, config.mqtt.result_topic, INFERENCE_MODE_TOPIC)
 
 
 @asynccontextmanager
