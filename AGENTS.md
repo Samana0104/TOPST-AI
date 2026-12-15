@@ -9,8 +9,8 @@
     AI-G 결과 ──topst/<board>/result──▶ D3-G 서버: 웹으로 영상·검출 박스 제공
   ```
 - 모든 연결은 D3-G 의 mosquitto 브로커(1883)를 거친다. Pi 는 JPEG 프레임을 publish, AI-G 와 D3-G 서버가 각각 subscribe.
-  AI-G 는 결과를 JSON 으로 `topst/<board>/result` 에 publish (`frame_topic`, `width`, `height`, `infer_ms`,
-  `detections[{cls, score, box}]`; 박스는 원본 프레임 픽셀 기준, cls 는 0 부터). D3-G 서버는 `topst/+/result` 를 구독한다.
+  AI-G 는 결과를 JSON 으로 `topst/<board>/result` 에 publish (`frame_topic`, `labels`, `alert_labels`, `width`, `height`, `infer_ms`,
+  `detections[{cls, score, box}]`; 박스는 원본 프레임 픽셀 기준, cls 는 0 부터, 라벨은 `TOPST/boards/*.json`). D3-G 서버는 `topst/+/result` 를 구독한다.
   AI-G 는 `topst/+/frame` 을 구독하고 D3-G 서버는 모든 프레임 토픽을 받아 카메라를 자동 추가한다.
   D3-G 웹의 작업자·화재 토글은 `topst/inference/mode` 로 두 모델의 추론을 제어하고 모든 프레임 토픽에 적용한다.
 - AI-G 의 MQTT 는 libmosquitto 를 `make build-aig` 가 정적 라이브러리로 빌드해 실행 파일에 넣는다 (AI-G 에 설치 없음).
@@ -59,7 +59,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `TOPST/bin/`, `dist-aig/`, `cpp/build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
 | `TOPST/models/`, `outputs/`, `cpp/build/`, `third_party/` | 받은 모델, `--dump` 결과, 빌드 산출물, onnxruntime 등 외부 소스 | 커밋하지 않는다 |
 | `Client/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, 설정 `config.json`, 라즈베리는 `make run`, 윈도우 PC 는 `run.bat` + 미리보기 창) | 자유 |
-| `D3G/` | 서버: MQTT 로 프레임·추론 결과 수신, 웹 제공(`/` 영상+박스, `/stream`, `/frame.jpg`), 최근 결과 조회(`/results/latest`). FastAPI, `make deps` / `make run` | 자유 |
+| `D3G/` | 서버: MQTT 로 프레임·추론 결과 수신, 웹 제공(`/` 영상+박스, `/stream`, `/frame.jpg`), 최근 결과 조회(`/results/latest`). 설정 `config.json`(브로커, 결과 토픽), 카메라는 영상 토픽으로 자동 등록·제거. FastAPI, `make deps` / `make run` | 자유 |
 
 - C++ 모듈은 폴더 안에 `inc/`(헤더)와 `src/`(구현)를 둔다. (`cpp/pre/inc/TPre.h`, `cpp/pre/src/TPre.cpp`) `main.cpp` 는 `cpp/` 최상위.
   새 모듈은 폴더를 만들고 `cpp/CMakeLists.txt` 의 `TOPST_MODULES` 에 추가한다. 등록된 모듈의 `src/*.cpp` 는 자동 포함된다.

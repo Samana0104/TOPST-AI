@@ -19,17 +19,11 @@ INFERENCE_MODE_QOS = 1
 # 카메라는 아무 토픽으로나 보낼 수 있어서 전체를 구독하고, 결과 토픽이 아닌 JPEG 를 영상으로 받는다
 FRAME_FILTER = "#"
 JPEG_MAGIC = b"\xff\xd8"
-# 처음 보는 토픽은 카메라로 자동 추가한다. 메모리가 끝없이 늘지 않게 개수를 막고, 끊긴 것은 지운다
 MAX_CAMERAS = 16
-DYNAMIC_CAMERA_TTL_S = 60.0
-
-
-@dataclass(frozen=True)
-class CameraConfig:
-    frame_topic: str
-    result_topic: str
-    labels: tuple[str, ...]
-    alert_labels: frozenset[str]
+CAMERA_TTL_S = 60.0
+# 라벨은 AI-G 결과에 실려 온다 (TOPST/boards/*.json). 이상한 값이 와도 메모리가 크게 늘지 않게 막는다
+MAX_LABELS = 1000
+MAX_LABEL_LEN = 100
 
 
 @dataclass
@@ -71,23 +65,43 @@ def valid_detection(detection: Any) -> bool:
     )
 
 
+def valid_labels(labels: Any) -> bool:
+    return (
+        isinstance(labels, list) and len(labels) <= MAX_LABELS
+        and all(isinstance(label, str) and len(label) <= MAX_LABEL_LEN for label in labels)
+    )
+
+
 def valid_result(result: dict) -> bool:
     width, height = result.get("width"), result.get("height")
     infer_ms, detections = result.get("infer_ms"), result.get("detections")
     return (
-        type(width) is int and 0 < width <= 2**31
+        valid_labels(result.get("labels", [])) and valid_labels(result.get("alert_labels", []))
+        and type(width) is int and 0 < width <= 2**31
         and type(height) is int and 0 < height <= 2**31
         and type(infer_ms) in (int, float) and 0 <= infer_ms <= 2**31
         and isinstance(detections, list) and all(valid_detection(d) for d in detections)
     )
 
 
+def screen_result(result: dict) -> dict:
+    """화면은 추론 규격에 정의된 필드만 사용한다. 라벨이 없는 옛 AI-G 결과는 빈 목록."""
+    screen = {key: result[key] for key in ("width", "height", "infer_ms")}
+    screen["detections"] = [{key: d[key] for key in ("cls", "score", "box")} for d in result["detections"]]
+    screen["labels"] = list(result.get("labels", []))
+    screen["alert_labels"] = list(result.get("alert_labels", []))
+    return screen
+
+
+def has_alert(result: dict) -> bool:
+    labels, alert_labels = result["labels"], result["alert_labels"]
+    return any(d["cls"] < len(labels) and labels[d["cls"]] in alert_labels for d in result["detections"])
+
+
 def record_result(state: CameraState, result: dict, now: float) -> None:
-    # 화면은 추론 규격에 정의된 필드만 사용한다.
-    state.result = {key: result[key] for key in ("width", "height", "infer_ms")}
-    state.result["detections"] = [
-        {key: d[key] for key in ("cls", "score", "box")} for d in result["detections"]
-    ]
+    state.result = screen_result(result)
+    if has_alert(state.result):
+        state.last_alert_at = time.time()
     state.results += 1
     state.result_at = now
     state.result_times.append(now)
@@ -95,33 +109,23 @@ def record_result(state: CameraState, result: dict, now: float) -> None:
 
 
 class MqttReceiver:
-    def __init__(self, host: str, port: int, cameras: dict[str, CameraConfig], result_topic: str,
+    def __init__(self, host: str, port: int, result_topic: str,
                  inference_mode_topic: str = INFERENCE_MODE_TOPIC) -> None:
         self.host, self.port = host, port
         self._inference_mode_topic = inference_mode_topic
         self._worker_enabled = True
         self._fire_enabled = True
-        self.cameras = dict(cameras)          # 자동 추가 카메라가 붙으므로 복사본
-        self._dynamic: set[str] = set()
         self._rejected: set[str] = set()
         self._lock = threading.Lock()
-        self._states = {name: CameraState() for name in cameras}
-        self._frame_cameras = {cfg.frame_topic: name for name, cfg in cameras.items()}
-        self._default_result_cameras: dict[str, str] = {}
-        for name, cfg in cameras.items():
-            # camera 필드가 없는 기존 결과는 같은 토픽을 쓰는 첫 카메라에 연결한다.
-            self._default_result_cameras.setdefault(cfg.result_topic, name)
-        if len(self._frame_cameras) != len(cameras):
-            raise ValueError("카메라별 영상 토픽은 서로 달라야 함")
+        self._states: dict[str, CameraState] = {}   # 영상 토픽 -> 상태
         self._result: dict | None = None
         self._result_at = 0.0
         self._results = 0
 
         # 결과 필터에 맞는 메시지는 결과로, 나머지는 on_message(영상)로 간다.
         result_filters = [result_topic]
-        result_topics = self._default_result_cameras.keys() | {FIRE_RESULT_TOPIC}
-        result_filters.extend(topic for topic in result_topics
-                              if not mqtt.topic_matches_sub(result_topic, topic))
+        if not mqtt.topic_matches_sub(result_topic, FIRE_RESULT_TOPIC):
+            result_filters.append(FIRE_RESULT_TOPIC)
         self._subscriptions = [(FRAME_FILTER, 0)]
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="topst-d3g")
         self._client.on_connect = self._on_connect
@@ -186,13 +190,12 @@ class MqttReceiver:
         if not msg.payload.startswith(JPEG_MAGIC):
             return
         with self._lock:
-            name = self._frame_cameras.get(msg.topic)
-            if name is None:
-                name = self._add_camera(msg.topic)
-                if name is None:
-                    return
-            state = self._states[name]
             now = time.monotonic()
+            state = self._states.get(msg.topic)
+            if state is None:
+                state = self._add_camera(msg.topic, now)
+                if state is None:
+                    return
             if state.frame is None or now - state.frame_at > STALE_S:
                 state.active_since = now
             state.frame = msg.payload
@@ -201,26 +204,23 @@ class MqttReceiver:
             state.frame_times.append(now)
             recent_rate(state.frame_times, now)
 
-    def _add_camera(self, topic: str) -> str | None:
-        """처음 보는 영상 토픽을 카메라로 추가한다 (추론 결과 연결 없이 영상만). _lock 안에서 부른다."""
-        if len(self._states) >= MAX_CAMERAS or topic in self._states:
+    def _add_camera(self, topic: str, now: float) -> CameraState | None:
+        """처음 보는 영상 토픽을 카메라로 추가한다. _lock 안에서 부른다."""
+        self._drop_stale_cameras(now)        # 대시보드를 아무도 안 열어도 자리가 나게
+        if len(self._states) >= MAX_CAMERAS:
             if topic not in self._rejected:
                 self._rejected.add(topic)
                 print(f"[mqtt] 카메라를 더 추가할 수 없어 무시: {topic} (최대 {MAX_CAMERAS})")
             return None
-        labels = next(iter(self.cameras.values())).labels
-        self.cameras[topic] = CameraConfig(topic, "", labels, frozenset())
-        self._states[topic] = CameraState()
-        self._frame_cameras[topic] = topic
-        self._dynamic.add(topic)
+        state = CameraState()
+        self._states[topic] = state
         print(f"[mqtt] 새 카메라: {topic}")
-        return topic
+        return state
 
     def _drop_stale_cameras(self, now: float) -> None:
-        """영상이 오래 끊긴 자동 추가 카메라를 지운다. _lock 안에서 부른다."""
-        for name in [n for n in self._dynamic if now - self._states[n].frame_at > DYNAMIC_CAMERA_TTL_S]:
-            del self.cameras[name], self._states[name], self._frame_cameras[name]
-            self._dynamic.discard(name)
+        """영상이 CAMERA_TTL_S 넘게 끊긴 카메라를 지운다. _lock 안에서 부른다."""
+        for name in [n for n, state in self._states.items() if now - state.frame_at > CAMERA_TTL_S]:
+            del self._states[name]
             self._rejected.clear()           # 자리가 났으니 막혔던 토픽도 다시 받는다
             print(f"[mqtt] 끊긴 카메라 제거: {name}")
 
@@ -239,47 +239,30 @@ class MqttReceiver:
             return
 
         frame_topic = result.get("frame_topic")
-        if frame_topic is not None and not isinstance(frame_topic, str):
-            print(f"[mqtt] 결과 frame_topic 형식 오류: {msg.topic}")
+        if not isinstance(frame_topic, str):
+            print(f"[mqtt] 결과에 frame_topic 이 없어 카메라를 알 수 없음: {msg.topic}")
             return
         with self._lock:
             now = time.monotonic()
             self._result = result
             self._result_at = now
             self._results += 1
-            if isinstance(frame_topic, str):
-                camera = self._frame_cameras.get(frame_topic)
-            else:
-                camera = result.get("camera", self._default_result_cameras.get(msg.topic))
-                if msg.topic == FIRE_RESULT_TOPIC and camera is None:
-                    camera = "camera2"
-            state = self._states.get(camera) if isinstance(camera, str) else None
+            # AI-G 가 추론한 영상 토픽으로 카메라를 찾는다. 영상이 아직 안 왔거나 지워졌으면 버린다
+            state = self._states.get(frame_topic)
             if state is None or not valid_result(result):
                 return
             if msg.topic == FIRE_RESULT_TOPIC:
                 if self._fire_enabled:
-                    state.fire_result = {
-                        key: result[key] for key in ("width", "height", "infer_ms")
-                    }
-                    state.fire_result["detections"] = [
-                        {key: d[key] for key in ("cls", "score", "box")}
-                        for d in result["detections"]
-                    ]
+                    state.fire_result = screen_result(result)
                     state.fire_results += 1
                     state.fire_result_at = now
                     state.fire_result_times.append(now)
                     recent_rate(state.fire_result_times, now)
-                    if any(d["cls"] in (0, 1) for d in result["detections"]):
+                    if has_alert(state.fire_result):
                         state.fire_last_alert_at = time.time()
                 return
-            cfg = self.cameras.get(camera)
-            if self._worker_enabled and cfg is not None:
-                if frame_topic is None and cfg.result_topic != msg.topic:
-                    return
+            if self._worker_enabled:
                 record_result(state, result, now)
-                if any(d["cls"] < len(cfg.labels) and cfg.labels[d["cls"]] in cfg.alert_labels
-                       for d in result["detections"]):
-                    state.last_alert_at = time.time()
 
     def latest(self, camera: str) -> tuple[int, bytes | None]:
         """(순번, JPEG). 순번이 같으면 새 프레임이 아니다. 지워진 카메라면 (0, None)."""
@@ -295,15 +278,13 @@ class MqttReceiver:
                 return None, None
             return self._result, time.monotonic() - self._result_at
 
-    def status(self, camera: str) -> dict:
-        """기존 /health 응답에 쓰는 전체 결과 수와 기본 카메라 상태."""
+    def status(self) -> dict:
+        """/health 응답: 브로커 연결, 카메라 수, 전체 결과 수."""
         with self._lock:
-            state = self._states[camera]
             now = time.monotonic()
             return {
                 "mqtt_connected": self._client.is_connected(),
-                "frames": state.frames,
-                "last_frame_age_s": round(now - state.frame_at, 2) if state.frames else None,
+                "cameras": len(self._states),
                 "results": self._results,
                 "last_result_age_s": round(now - self._result_at, 2) if self._results else None,
             }
@@ -341,8 +322,6 @@ class MqttReceiver:
                     "fire_result_live": fire_result_live,
                     "fire_result": state.fire_result,
                     "fire_last_alert_at": state.fire_last_alert_at,
-                    "labels": self.cameras[name].labels,
-                    "alert_labels": sorted(self.cameras[name].alert_labels),
                 }
             return {
                 "mqtt_connected": self._client.is_connected(),

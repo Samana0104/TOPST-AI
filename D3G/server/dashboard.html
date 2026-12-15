@@ -137,14 +137,9 @@ dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
 </template>
 <script>
 const POLL_MS = 250;
-const names = {
-  camera1: "Camera 1",
-  camera2: "Camera 2",
-};
 const labels = new Map(Object.entries({
   helmet: "안전모", vest: "안전조끼", person: "작업자", fire: "불꽃", smoke: "연기",
 }));
-const fireLabels = ["fire", "smoke"];
 const cameraList = document.querySelector("#cameras");
 const panels = new Map();
 let workerEnabled = true;
@@ -158,16 +153,16 @@ function labelText(label) {
   return labels.get(label) ?? label;
 }
 
-function detectionLabel(state, detection) {
-  return state.labels[detection.cls] ?? ("클래스 " + detection.cls);
-}
-
-function isWorkerLabel(label) {
-  return !fireLabels.includes(label.toLowerCase());
+// 라벨과 경고 라벨은 AI-G 결과에 실려 온다 (TOPST/boards/*.json)
+function screenDetections(result) {
+  return (result?.detections ?? []).map((detection) => {
+    const label = result.labels[detection.cls] ?? ("클래스 " + detection.cls);
+    return {...detection, label, alert: result.alert_labels.includes(label), width: result.width, height: result.height};
+  });
 }
 
 function draw(panel) {
-  const {image, canvas, state, visibleResult: result} = panel;
+  const {image, canvas, visibleResult: result} = panel;
   const ready = result && !image.hidden && image.naturalWidth && image.naturalHeight;
   canvas.hidden = !ready;
   if (!ready) return;
@@ -195,7 +190,7 @@ function draw(panel) {
     const [x1, y1, x2, y2] = detection.box;
     const x = ox + x1 * sx;
     const y = oy + y1 * sy;
-    const color = !isWorkerLabel(label) || state.alert_labels.includes(label) ? "#ff895e" : "#7ee5ba";
+    const color = detection.alert ? "#ff895e" : "#7ee5ba";
     context.strokeStyle = color;
     context.strokeRect(x, y, (x2 - x1) * sx, (y2 - y1) * sy);
     const caption = labelText(label) + " " + Math.round(detection.score * 100) + "%";
@@ -208,8 +203,8 @@ function draw(panel) {
 }
 
 function cameraTitle(name) {
-  // 설정된 카메라는 이름, 자동 추가된 카메라는 토픽을 그대로 보여 준다
-  return names[name] ?? name;
+  // 카메라 이름은 영상 토픽이다
+  return name;
 }
 
 function addPanel(name) {
@@ -258,8 +253,6 @@ function removePanel(name) {
   panel.section.remove();
   panels.delete(name);
 }
-
-for (const name of Object.keys(names)) addPanel(name);
 
 function value(number, unit) {
   return number == null ? "—" : number.toLocaleString("ko-KR", {maximumFractionDigits: 2}) + unit;
@@ -332,12 +325,7 @@ function updatePanel(name, state, mqttConnected) {
   const workerResult = frameLive && workerEnabled && state?.result_live ? state.result : null;
   const fireResult = frameLive && fireEnabled && state?.fire_result_live ? state.fire_result : null;
   const anyEnabled = workerEnabled || fireEnabled;
-  const detections = (workerResult?.detections ?? [])
-    .map((d) => ({...d, label: detectionLabel(state, d), width: workerResult.width, height: workerResult.height}));
-  for (const detection of fireResult?.detections ?? []) {
-    const label = fireLabels[detection.cls];
-    if (label) detections.push({...detection, label, width: fireResult.width, height: fireResult.height});
-  }
+  const detections = [...screenDetections(workerResult), ...screenDetections(fireResult)];
   const hasVisibleResult = Boolean(workerResult || fireResult);
   panel.visibleResult = hasVisibleResult ? {detections} : null;
   const groups = new Map();
@@ -348,8 +336,7 @@ function updatePanel(name, state, mqttConnected) {
     group.score = Math.max(group.score, detection.score);
     groups.set(label, group);
   }
-  const warnings = [...groups.keys()].filter((label) =>
-    (state?.alert_labels ?? []).includes(label) || (fireResult && fireLabels.includes(label)));
+  const warnings = [...new Set(detections.filter((d) => d.alert).map((d) => d.label))];
   if (!state) {
     showState(panel.badge, "서버 상태 확인 불가", "warning");
   } else if (!mqttConnected) {

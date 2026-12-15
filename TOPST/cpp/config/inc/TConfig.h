@@ -2,6 +2,7 @@
 #include <array>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace KTopst
 {
@@ -22,6 +23,10 @@ struct TConfig
     float scale = 1.f;
     std::array<float, 3> mean{0.f, 0.f, 0.f};
     std::array<float, 3> std{1.f, 1.f, 1.f};
+
+    // MQTT 결과에 실어 보내 D3-G 화면이 클래스 이름과 경고를 표시한다 (D3-G 에는 라벨 설정이 없다)
+    std::vector<std::string> labels;      // 클래스 번호 순서 (data.yaml 과 같음)
+    std::vector<std::string> alertLabels; // 경고로 표시할 라벨
 };
 
 [[nodiscard]] TConfig LoadConfig(const std::filesystem::path& root, const std::string& board);

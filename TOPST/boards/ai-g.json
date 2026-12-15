@@ -13,5 +13,8 @@
   "pad_value": 114,
   "scale": 1.0,
   "mean": [0.0, 0.0, 0.0],
-  "std": [1.0, 1.0, 1.0]
+  "std": [1.0, 1.0, 1.0],
+
+  "labels": ["helmet", "vest", "person", "fire", "smoke"],
+  "alert_labels": ["fire", "smoke"]
 }

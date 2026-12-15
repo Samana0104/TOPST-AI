@@ -101,6 +101,16 @@ std::string EscapeJson(const std::string& value)
     return escaped;
 }
 
+std::string JsonStrings(const std::vector<std::string>& values)
+{
+    std::string out = "[";
+    for (size_t i = 0; i < values.size(); ++i)
+    {
+        out += (i ? ",\"" : "\"") + EscapeJson(values[i]) + "\"";
+    }
+    return out + "]";
+}
+
 bool ModelEnabled(const std::string& board, const std::string& mode)
 {
     if (board == "ai-g-fire")
@@ -110,7 +120,7 @@ bool ModelEnabled(const std::string& board, const std::string& mode)
     return mode == "construction" || mode == "both";
 }
 
-// {"board":..,"frame_topic":..,"width":..,"height":..,"infer_ms":..,"detections":[...]}
+// {"board":..,"frame_topic":..,"labels":[..],"alert_labels":[..],"width":..,"height":..,"infer_ms":..,"detections":[...]}
 // 박스는 원본(카메라) 이미지 픽셀 기준
 std::string ResultJson(const KTopst::TConfig& cfg, const std::string& frameTopic, const cv::Mat& img,
                        const KTopst::TTensor& det, const double inferMs)
@@ -118,7 +128,8 @@ std::string ResultJson(const KTopst::TConfig& cfg, const std::string& frameTopic
     const KTopst::TLetterbox lb = KTopst::ComputeLetterbox(img.cols, img.rows, cfg);
     std::ostringstream out;
     out << "{\"board\":\"" << cfg.board << "\",\"frame_topic\":\"" << EscapeJson(frameTopic)
-        << "\",\"width\":" << img.cols << ",\"height\":" << img.rows
+        << "\",\"labels\":" << JsonStrings(cfg.labels) << ",\"alert_labels\":" << JsonStrings(cfg.alertLabels)
+        << ",\"width\":" << img.cols << ",\"height\":" << img.rows
         << ",\"infer_ms\":" << inferMs << ",\"detections\":[";
     const size_t count = det.data.size() / DETECTION_FIELDS;
     for (size_t i = 0; i < count; ++i)

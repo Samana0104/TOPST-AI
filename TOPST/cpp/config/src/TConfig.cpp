@@ -5,6 +5,19 @@
 
 namespace KTopst
 {
+namespace
+{
+std::vector<std::string> ReadStrings(const cv::FileNode& node)
+{
+    std::vector<std::string> values;
+    for (const cv::FileNode item : node)
+    {
+        values.push_back(static_cast<std::string>(item));
+    }
+    return values;
+}
+} // namespace
+
 TConfig LoadConfig(const std::filesystem::path& root, const std::string& board)
 {
     const std::filesystem::path path = root / "boards" / (board + ".json");
@@ -57,6 +70,8 @@ TConfig LoadConfig(const std::filesystem::path& root, const std::string& board)
             c.std[i] = static_cast<float>(static_cast<double>(fs["std"][idx]));
         }
     }
+    c.labels = ReadStrings(fs["labels"]);
+    c.alertLabels = ReadStrings(fs["alert_labels"]);
     return c;
 }
 } // namespace KTopst

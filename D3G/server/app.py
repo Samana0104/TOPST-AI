@@ -5,7 +5,7 @@
     http://<D3-G IP>:8000/docs     API 문서
 """
 import asyncio
-import os
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,34 +13,25 @@ from pathlib import Path
 from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 
-from .mqtt_receiver import INFERENCE_MODE_TOPIC, CameraConfig, MqttReceiver
+from .mqtt_receiver import INFERENCE_MODE_TOPIC, MqttReceiver
 
-MQTT_HOST = os.environ.get("MQTT_HOST", "127.0.0.1")   # 브로커(mosquitto)는 D3-G 에서 돈다
-MQTT_PORT = int(os.environ.get("MQTT_PORT", "1883"))
-# Camera 1 기본 입력 토픽. AI-G 는 topst/+/frame 패턴으로 모든 카메라 토픽을 구독한다.
-FRAME_TOPIC = os.environ.get("FRAME_TOPIC", "topst/camera/frame")
-RESULT_TOPIC = os.environ.get("RESULT_TOPIC", "topst/+/result")   # + = 보드 설정 이름
-AI_G_RESULT_TOPIC = "topst/ai-g/result"
-DETECTION_LABELS = "helmet,vest,person,fire,smoke"
-DEFAULT_CAMERA = "camera1"
+# 카메라·라벨은 설정하지 않는다: 영상 토픽이 들어오면 카메라가 추가되고, 라벨은 AI-G 결과에 실려 온다
+CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.json"
 DASHBOARD_HTML = Path(__file__).with_name("dashboard.html")
-CAMERAS = {
-    DEFAULT_CAMERA: CameraConfig(
-        FRAME_TOPIC,
-        os.environ.get("CAMERA1_RESULT_TOPIC", AI_G_RESULT_TOPIC),
-        tuple(os.environ.get("CAMERA1_LABELS", DETECTION_LABELS).split(",")),
-        frozenset(),
-    ),
-    "camera2": CameraConfig(
-        os.environ.get("CAMERA2_FRAME_TOPIC", "topst/camera2/frame"),
-        os.environ.get("CAMERA2_RESULT_TOPIC", AI_G_RESULT_TOPIC),
-        tuple(os.environ.get("CAMERA2_LABELS", DETECTION_LABELS).split(",")),
-        frozenset(),
-    ),
-}
 STREAM_POLL_S = 0.02
 
-receiver = MqttReceiver(MQTT_HOST, MQTT_PORT, CAMERAS, RESULT_TOPIC, INFERENCE_MODE_TOPIC)
+
+def load_config(path: Path) -> dict:
+    """config.json 의 mqtt 설정 (broker, port, result_topic). 잘못되면 이유를 보여 주고 종료."""
+    try:
+        mqtt = json.loads(path.read_text(encoding="utf-8"))["mqtt"]
+        return {"broker": str(mqtt["broker"]), "port": int(mqtt["port"]), "result_topic": str(mqtt["result_topic"])}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise SystemExit(f"설정 파일 오류 ({path}): {type(e).__name__}: {e}") from e
+
+
+CONFIG = load_config(CONFIG_PATH)
+receiver = MqttReceiver(CONFIG["broker"], CONFIG["port"], CONFIG["result_topic"], INFERENCE_MODE_TOPIC)
 
 
 @asynccontextmanager
@@ -71,18 +62,18 @@ def set_inference_mode(worker_enabled: bool = Body(), fire_enabled: bool = Body(
 
 
 def check_camera(camera: str) -> None:
-    # CAMERAS 외에 처음 보는 영상 토픽으로 자동 추가된 카메라도 있다
+    # 카메라 이름은 영상 토픽이다 (/cameras 로 목록 확인)
     if not receiver.has_camera(camera):
         raise HTTPException(404, "등록된 카메라가 아님")
 
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "camera": receiver.status(DEFAULT_CAMERA)}
+    return {"status": "ok", **receiver.status()}
 
 
 @app.get("/frame.jpg")
-def frame(camera: str = DEFAULT_CAMERA) -> Response:
+def frame(camera: str) -> Response:
     check_camera(camera)
     _, jpg = receiver.latest(camera)
     if jpg is None:
@@ -101,7 +92,7 @@ async def mjpeg(camera: str) -> AsyncIterator[bytes]:
 
 
 @app.get("/stream")
-def stream(camera: str = DEFAULT_CAMERA) -> StreamingResponse:
+def stream(camera: str) -> StreamingResponse:
     check_camera(camera)
     return StreamingResponse(
         mjpeg(camera),

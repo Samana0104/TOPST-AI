@@ -4,7 +4,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from server import mqtt_receiver
-from server.mqtt_receiver import CameraConfig, MqttReceiver
+from server.mqtt_receiver import MqttReceiver
+
+JPEG = b"\xff\xd8test"
 
 
 class InferenceModeTests(unittest.TestCase):
@@ -15,19 +17,10 @@ class InferenceModeTests(unittest.TestCase):
         self.client_patch = patch("server.mqtt_receiver.mqtt.Client", return_value=self.client)
         self.client_patch.start()
         self.addCleanup(self.client_patch.stop)
-        self.receiver = MqttReceiver(
-            "localhost",
-            1883,
-            {
-                "camera1": CameraConfig(
-                    "topst/camera/frame", "topst/ai-g/result", ("helmet", "vest"), frozenset(),
-                ),
-                "camera2": CameraConfig(
-                    "topst/camera2/frame", "topst/ai-g/result", ("helmet", "vest"), frozenset(),
-                ),
-            },
-            "topst/+/result",
-        )
+        self.receiver = MqttReceiver("localhost", 1883, "topst/+/result")
+
+    def send_frame(self, topic: str) -> None:
+        self.receiver._on_frame(self.client, None, SimpleNamespace(topic=topic, payload=JPEG))
 
     def test_mode_change_is_published_and_reported(self) -> None:
         self.assertTrue(self.receiver.set_inference_mode(False, True))
@@ -73,12 +66,12 @@ class InferenceModeTests(unittest.TestCase):
         )
 
     def test_worker_and_fire_results_route_by_frame_topic(self) -> None:
-        for camera, frame_topic in (
-            ("camera1", "topst/camera/frame"),
-            ("camera2", "topst/camera2/frame"),
-        ):
+        for frame_topic in ("topst/camera/frame", "topst/camera2/frame"):
+            self.send_frame(frame_topic)
             worker_result = {
                 "frame_topic": frame_topic,
+                "labels": ["helmet", "vest"],
+                "alert_labels": ["vest"],
                 "width": 640,
                 "height": 480,
                 "infer_ms": 12.5,
@@ -87,6 +80,8 @@ class InferenceModeTests(unittest.TestCase):
             fire_result = {
                 **worker_result,
                 "infer_ms": 18.0,
+                "labels": ["fire", "smoke"],
+                "alert_labels": ["fire", "smoke"],
                 "detections": [{"cls": 0, "score": 0.8, "box": [5, 6, 7, 8]}],
             }
             self.receiver._on_result_message(
@@ -98,9 +93,41 @@ class InferenceModeTests(unittest.TestCase):
                 SimpleNamespace(topic="topst/ai-g-fire/result", payload=json.dumps(fire_result).encode()),
             )
 
-            camera_state = self.receiver.dashboard()["cameras"][camera]
+            camera_state = self.receiver.dashboard()["cameras"][frame_topic]
             self.assertEqual(camera_state["result"]["detections"][0]["cls"], 1)
             self.assertEqual(camera_state["fire_result"]["detections"][0]["cls"], 0)
+            self.assertEqual(camera_state["result"]["labels"], ["helmet", "vest"])
+            self.assertEqual(camera_state["fire_result"]["labels"], ["fire", "smoke"])
+            self.assertIsNotNone(camera_state["last_alert_at"])        # cls 1 = vest = 경고 라벨
+            self.assertIsNotNone(camera_state["fire_last_alert_at"])   # cls 0 = fire = 경고 라벨
+
+    def test_result_without_labels_has_no_alert_and_bad_labels_are_rejected(self) -> None:
+        self.send_frame("a/frame")
+        result = {"frame_topic": "a/frame", "width": 1, "height": 1, "infer_ms": 1,
+                  "detections": [{"cls": 0, "score": 0.9, "box": [0, 0, 1, 1]}]}
+        for extra in ({}, {"labels": "bad"}, {"labels": [1, 2]}):
+            self.receiver._on_result_message(self.client, None, SimpleNamespace(
+                topic="topst/ai-g/result", payload=json.dumps({**result, **extra}).encode()))
+        camera_state = self.receiver.dashboard()["cameras"]["a/frame"]
+        self.assertEqual(camera_state["results"], 1)        # 라벨 형식이 틀린 두 결과는 버린다
+        self.assertEqual(camera_state["result"]["labels"], [])
+        self.assertIsNone(camera_state["last_alert_at"])
+
+    def test_cameras_are_added_by_frame_and_dropped_when_stale(self) -> None:
+        self.assertEqual(self.receiver.dashboard()["cameras"], {})
+        result = {"frame_topic": "a/frame", "width": 1, "height": 1, "infer_ms": 1, "detections": []}
+        message = SimpleNamespace(topic="topst/ai-g/result", payload=json.dumps(result).encode())
+        self.receiver._on_result_message(self.client, None, message)   # 영상 전 결과는 버린다
+        self.assertEqual(self.receiver.dashboard()["cameras"], {})
+
+        self.send_frame("a/frame")
+        self.receiver._on_frame(self.client, None, SimpleNamespace(topic="text", payload=b"hello"))
+        self.receiver._on_result_message(self.client, None, message)
+        self.assertEqual(list(self.receiver.dashboard()["cameras"]), ["a/frame"])
+        self.assertEqual(self.receiver.dashboard()["cameras"]["a/frame"]["results"], 1)
+
+        self.receiver._states["a/frame"].frame_at -= mqtt_receiver.CAMERA_TTL_S + 1
+        self.assertEqual(self.receiver.dashboard()["cameras"], {})
 
 
 if __name__ == "__main__":
