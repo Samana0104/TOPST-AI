@@ -14,6 +14,7 @@ RECONNECT_MAX_S = 10
 RATE_WINDOW_S = 5.0
 STALE_S = 2.0
 FIRE_MODE_TOPIC = "topst/ai-g-fire/control"
+FIRE_RESULT_TOPIC = "topst/ai-g-fire/result"
 FIRE_MODE_QOS = 1
 # 카메라는 아무 토픽으로나 보낼 수 있어서 전체를 구독하고, 결과 토픽이 아닌 JPEG 를 영상으로 받는다
 FRAME_FILTER = "#"
@@ -76,28 +77,45 @@ def valid_result(result: dict) -> bool:
     )
 
 
+def record_result(state: CameraState, result: dict, now: float) -> None:
+    # 화면은 추론 규격에 정의된 필드만 사용한다.
+    state.result = {key: result[key] for key in ("width", "height", "infer_ms")}
+    state.result["detections"] = [
+        {key: d[key] for key in ("cls", "score", "box")} for d in result["detections"]
+    ]
+    state.results += 1
+    state.result_at = now
+    state.result_times.append(now)
+    recent_rate(state.result_times, now)
+
+
 class MqttReceiver:
     def __init__(self, host: str, port: int, cameras: dict[str, CameraConfig], result_topic: str,
                  fire_mode_topic: str = FIRE_MODE_TOPIC) -> None:
         self.host, self.port = host, port
         self._fire_mode_topic = fire_mode_topic
         self._fire_mode_enabled = True
+        self._fire_state = CameraState()
         self.cameras = dict(cameras)          # 자동 추가 카메라가 붙으므로 복사본
         self._dynamic: set[str] = set()
         self._rejected: set[str] = set()
         self._lock = threading.Lock()
         self._states = {name: CameraState() for name in cameras}
         self._frame_cameras = {cfg.frame_topic: name for name, cfg in cameras.items()}
-        self._result_cameras = {cfg.result_topic: name for name, cfg in cameras.items()}
-        if len(self._frame_cameras) != len(cameras) or len(self._result_cameras) != len(cameras):
-            raise ValueError("카메라별 영상 및 추론 결과 토픽은 서로 달라야 함")
+        self._default_result_cameras: dict[str, str] = {}
+        for name, cfg in cameras.items():
+            # camera 필드가 없는 기존 결과는 같은 토픽을 쓰는 첫 카메라에 연결한다.
+            self._default_result_cameras.setdefault(cfg.result_topic, name)
+        if len(self._frame_cameras) != len(cameras):
+            raise ValueError("카메라별 영상 토픽은 서로 달라야 함")
         self._result: dict | None = None
         self._result_at = 0.0
         self._results = 0
 
         # 결과 필터에 맞는 메시지는 결과로, 나머지는 on_message(영상)로 간다.
         result_filters = [result_topic]
-        result_filters.extend(topic for topic in self._result_cameras
+        result_topics = self._default_result_cameras.keys() | {FIRE_RESULT_TOPIC}
+        result_filters.extend(topic for topic in result_topics
                               if not mqtt.topic_matches_sub(result_topic, topic))
         self._subscriptions = [(FRAME_FILTER, 0)]
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="topst-d3g")
@@ -138,6 +156,8 @@ class MqttReceiver:
                 print(f"[mqtt] 화재 모드 전송 실패: {mqtt.error_string(info.rc)}")
                 return False
             self._fire_mode_enabled = enabled
+            if not enabled:
+                self._fire_state.result = None
             return True
 
     def _on_frame(self, client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
@@ -196,30 +216,25 @@ class MqttReceiver:
             print(f"[mqtt] 결과 형식 아님: {msg.topic}")
             return
 
-        camera = self._result_cameras.get(msg.topic)
+        camera = result.get("camera", self._default_result_cameras.get(msg.topic))
         with self._lock:
             now = time.monotonic()
             self._result = result
             self._result_at = now
             self._results += 1
-            if camera is not None and valid_result(result):
-                self._record_camera_result(camera, result, now)
-
-    def _record_camera_result(self, camera: str, result: dict, now: float) -> None:
-        state = self._states[camera]
-        config = self.cameras[camera]
-        # 화면은 추론 규격에 정의된 필드만 사용한다.
-        state.result = {key: result[key] for key in ("width", "height", "infer_ms")}
-        state.result["detections"] = [
-            {key: d[key] for key in ("cls", "score", "box")} for d in result["detections"]
-        ]
-        state.results += 1
-        state.result_at = now
-        state.result_times.append(now)
-        recent_rate(state.result_times, now)
-        if any(d["cls"] < len(config.labels) and config.labels[d["cls"]] in config.alert_labels
-               for d in result["detections"]):
-            state.last_alert_at = time.time()
+            if msg.topic == FIRE_RESULT_TOPIC:
+                if self._fire_mode_enabled and valid_result(result):
+                    record_result(self._fire_state, result, now)
+                    if any(d["cls"] in (0, 1) for d in result["detections"]):
+                        self._fire_state.last_alert_at = time.time()
+                return
+            cfg = self.cameras.get(camera) if isinstance(camera, str) else None
+            if cfg is not None and cfg.result_topic == msg.topic and valid_result(result):
+                state = self._states[camera]
+                record_result(state, result, now)
+                if any(d["cls"] < len(cfg.labels) and cfg.labels[d["cls"]] in cfg.alert_labels
+                       for d in result["detections"]):
+                    state.last_alert_at = time.time()
 
     def latest(self, camera: str) -> tuple[int, bytes | None]:
         """(순번, JPEG). 순번이 같으면 새 프레임이 아니다. 지워진 카메라면 (0, None)."""
@@ -273,6 +288,12 @@ class MqttReceiver:
                     "labels": self.cameras[name].labels,
                     "alert_labels": sorted(self.cameras[name].alert_labels),
                 }
+                if name == "camera2":
+                    fire = self._fire_state
+                    fire_live = (frame_live and now - fire.result_at <= STALE_S
+                                 and fire.result_at >= state.active_since)
+                    cameras[name]["fire_result"] = fire.result if fire_live else None
+                    cameras[name]["fire_last_alert_at"] = fire.last_alert_at
             return {
                 "mqtt_connected": self._client.is_connected(),
                 "fire_mode_enabled": self._fire_mode_enabled,

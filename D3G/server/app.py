@@ -19,20 +19,22 @@ MQTT_PORT = int(os.environ.get("MQTT_PORT", "1883"))
 # Client/config.json, TOPST/cpp/main.cpp 와 같은 토픽
 FRAME_TOPIC = os.environ.get("FRAME_TOPIC", "topst/camera/frame")
 RESULT_TOPIC = os.environ.get("RESULT_TOPIC", "topst/+/result")   # + = 보드 설정 이름
+AI_G_RESULT_TOPIC = "topst/ai-g/result"
+DETECTION_LABELS = "helmet,vest,person,fire,smoke"
 DEFAULT_CAMERA = "camera1"
 DASHBOARD_HTML = Path(__file__).with_name("dashboard.html")
 CAMERAS = {
     DEFAULT_CAMERA: CameraConfig(
         FRAME_TOPIC,
-        os.environ.get("CAMERA1_RESULT_TOPIC", "topst/ai-g/result"),
-        tuple(os.environ.get("CAMERA1_LABELS", "helmet,no-helmet,no-vest,person,vest").split(",")),
-        frozenset({"no-helmet", "no-vest"}),
+        os.environ.get("CAMERA1_RESULT_TOPIC", AI_G_RESULT_TOPIC),
+        tuple(os.environ.get("CAMERA1_LABELS", DETECTION_LABELS).split(",")),
+        frozenset(),
     ),
     "camera2": CameraConfig(
         os.environ.get("CAMERA2_FRAME_TOPIC", "topst/camera2/frame"),
-        os.environ.get("CAMERA2_RESULT_TOPIC", "topst/ai-g-fire/result"),
-        tuple(os.environ.get("CAMERA2_LABELS", "Fire,Smoke").split(",")),
-        frozenset({"Fire", "Smoke"}),
+        os.environ.get("CAMERA2_RESULT_TOPIC", AI_G_RESULT_TOPIC),
+        tuple(os.environ.get("CAMERA2_LABELS", DETECTION_LABELS).split(",")),
+        frozenset(),
     ),
 }
 STREAM_POLL_S = 0.02
