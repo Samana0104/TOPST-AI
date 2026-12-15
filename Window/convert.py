@@ -147,7 +147,7 @@ def main() -> None:
         shutil.copy(str(COMPILED / name), str(NPU_DIR / name))
     build_net_so(args.d3g)
     print(f"\n[OK] {NPU_DIR}")
-    print("다음: run.bat deploy   (AI-G models/npu 로 전송)")
+    print("다음: run.bat deploy <모델 폴더명>   (예: npu_fire)")
 
 
 if __name__ == "__main__":

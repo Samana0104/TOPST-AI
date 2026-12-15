@@ -4,20 +4,22 @@
 - 학습 PC(Windows)에서 YOLO 모델을 학습해 onnx 로 변환하고, AI-G 의 NPU 로 추론하는 프로젝트다.
 - 실행 구성:
   ```
-  Raspberry Pi (USB 웹캠) ──topst/camera/frame──▶ D3-G 브로커(mosquitto) ──▶ AI-G (NPU 추론, ./run.sh mqtt)
-                                                     │  ◀──topst/ai-g/result──┘
-                                                     └──▶ D3-G 서버: 웹으로 영상·검출 박스 제공
+  Raspberry Pi (USB 웹캠) ──topst/<camera>/frame──▶ D3-G 브로커(mosquitto)
+    AI-G 작업자 모델(ai-g) + 화재 모델(ai-g-fire) ◀── 모든 frame 토픽 구독
+    AI-G 결과 ──topst/<board>/result──▶ D3-G 서버: 웹으로 영상·검출 박스 제공
   ```
 - 모든 연결은 D3-G 의 mosquitto 브로커(1883)를 거친다. Pi 는 JPEG 프레임을 publish, AI-G 와 D3-G 서버가 각각 subscribe.
-  AI-G 는 결과를 JSON 으로 `topst/<board>/result` 에 publish (`width`, `height`, `infer_ms`, `detections[{cls, score, box}]`,
-  박스는 원본 프레임 픽셀 기준, cls 는 0 부터). D3-G 서버는 `topst/+/result` 를 구독한다.
-  토픽 이름은 `Client/config.json`, `D3G/server/app.py`, `TOPST/cpp/main.cpp` 가 같아야 한다.
+  AI-G 는 결과를 JSON 으로 `topst/<board>/result` 에 publish (`frame_topic`, `width`, `height`, `infer_ms`,
+  `detections[{cls, score, box}]`; 박스는 원본 프레임 픽셀 기준, cls 는 0 부터). D3-G 서버는 `topst/+/result` 를 구독한다.
+  AI-G 는 `topst/+/frame` 을 구독하고 D3-G 서버는 모든 프레임 토픽을 받아 카메라를 자동 추가한다.
+  D3-G 웹의 작업자·화재 토글은 `topst/inference/mode` 로 두 모델의 추론을 제어하고 모든 프레임 토픽에 적용한다.
 - AI-G 의 MQTT 는 libmosquitto 를 `make build-aig` 가 정적 라이브러리로 빌드해 실행 파일에 넣는다 (AI-G 에 설치 없음).
 - 코드 배포: D3-G 는 `git pull`. AI-G 는 git 이 없어서 `Window/run.bat deploy` 로 실행에 필요한 것만 tar/scp 전송한다.
   (`run.sh`, `boards/`, `samples/`, `models/`, `bin/`. 소스·Makefile·python 은 AI-G 에서 못 쓰므로 보내지 않는다)
   AI-G 실행 파일은 deploy 가 D3-G 에서 `make build-aig` 로 빌드해(**push 된 코드 기준**) 같이 보낸다. AI-G 에서는 `TOPST/run.sh` 로 실행.
   deploy 는 AI-G 의 기존 `models/` 를 `models.prev/<날짜-시간>/` 로 복사해 두고 덮어쓴다. 자동으로 지우지 않으니 디스크(여유 3.3 GB)는 직접 정리한다.
-- 모델 흐름: `run.bat train` → `export`(`export/model.onnx`) → `convert`(`export/npu/`) → `deploy`(AI-G `models/npu/`).
+- 모델 흐름: `run.bat train` → `export`(`export/model.onnx`) → `convert`(`export/npu/`) → `deploy <폴더명>`(AI-G `models/<폴더명>/`).
+  `ai-g` 설정은 `models/npu_construction/`, `ai-g-fire` 설정은 `models/npu_fire/` 를 사용한다.
 - 사용자와의 설명 및 주석은 한국어를 기본으로 하고, 코드 식별자는 영어로 작성한다.
 
 ## 실행 환경
@@ -53,7 +55,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `TOPST/boards/*.json` | 보드별 설정 (전처리 값, 모델 경로, 백엔드) | 자유 |
 | `TOPST/cpp/` | 보드 추론 (`main.cpp`, 모듈마다 `inc/` + `src/`) | 자유 |
 | `TOPST/Makefile` | D3-G 용: `deps` / `build` / `run-cpp` / `build-aig`(AI-G 용 빌드) | 자유 |
-| `TOPST/run.sh` | AI-G 용 실행 (`./run.sh` 만 치면 사용법, `./run.sh <board> [image]`, 상주는 `./run.sh mqtt`). make 가 없어서 대신 쓴다 | 자유 |
+| `TOPST/run.sh` | AI-G 용 실행 (`./run.sh` 만 치면 사용법, 상주는 `./run.sh mqtt <board>`; 기본은 `topst/+/frame`). 두 모델을 각 프로세스로 실행한다 | 자유 |
 | `TOPST/bin/`, `dist-aig/`, `cpp/build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
 | `TOPST/models/`, `outputs/`, `cpp/build/`, `third_party/` | 받은 모델, `--dump` 결과, 빌드 산출물, onnxruntime 등 외부 소스 | 커밋하지 않는다 |
 | `Client/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, 설정 `config.json`, 라즈베리는 `make run`, 윈도우 PC 는 `run.bat` + 미리보기 창) | 자유 |

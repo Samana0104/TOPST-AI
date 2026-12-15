@@ -5,7 +5,9 @@
 #ifdef TOPST_WITH_MQTT
 #include <mosquitto.h>
 
+#include <cstddef>
 #include <iostream>
+#include <utility>
 
 namespace KTopst
 {
@@ -15,6 +17,7 @@ constexpr int KEEPALIVE_S = 30;
 constexpr unsigned int RECONNECT_MIN_S = 1;
 constexpr unsigned int RECONNECT_MAX_S = 10;
 constexpr int QOS_AT_MOST_ONCE = 0;
+constexpr std::size_t MAX_PENDING_TOPICS = 16;
 } // namespace
 
 void TMosquittoDeleter::operator()(mosquitto* client) const
@@ -61,26 +64,34 @@ TMqttClient::~TMqttClient()
     mosquitto_lib_cleanup();
 }
 
-bool TMqttClient::WaitMessage(std::vector<uint8_t>& payload, const std::chrono::milliseconds timeout)
+bool TMqttClient::WaitMessage(std::string& topicName, std::vector<uint8_t>& payload,
+                              const std::chrono::milliseconds timeout)
 {
     std::unique_lock<std::mutex> lock(mutex);
-    if (!messageArrived.wait_for(lock, timeout, [this] { return hasNew; }))
+    if (!messageArrived.wait_for(lock, timeout, [this] { return !pendingTopics.empty(); }))
     {
         return false;
     }
-    payload.swap(latest);
-    hasNew = false;
+    topicName = std::move(pendingTopics.front());
+    pendingTopics.pop_front();
+    const auto message = pendingMessages.find(topicName);
+    if (message == pendingMessages.end())
+    {
+        throw std::logic_error("MQTT 대기 메시지 상태가 일치하지 않음");
+    }
+    payload.swap(message->second);
+    pendingMessages.erase(message);
     return true;
 }
 
-bool TMqttClient::TakeControlUpdate(bool& enabled)
+bool TMqttClient::TakeControlUpdate(std::string& mode)
 {
     std::scoped_lock lock(mutex);
     if (!hasControlUpdate)
     {
         return false;
     }
-    enabled = controlEnabled;
+    mode = controlMode;
     hasControlUpdate = false;
     return true;
 }
@@ -144,29 +155,53 @@ void TMqttClient::OnMessage(mosquitto* /*client*/, void* self, const mosquitto_m
 {
     TMqttClient* owner = static_cast<TMqttClient*>(self);
     const uint8_t* data = static_cast<const uint8_t*>(msg->payload);
+    if (msg->payloadlen <= 0 || data == nullptr)
+    {
+        return;
+    }
     if (!owner->controlTopic.empty() && msg->topic != nullptr && owner->controlTopic == msg->topic)
     {
-        bool enabled = false;
-        if (msg->payloadlen == 2 && std::string(reinterpret_cast<const char*>(data), 2) == "on")
+        const std::string mode(
+            reinterpret_cast<const char*>(data), static_cast<std::size_t>(msg->payloadlen));
+        if (mode != "construction" && mode != "fire" && mode != "both" && mode != "off")
         {
-            enabled = true;
-        }
-        else if (msg->payloadlen != 3 || std::string(reinterpret_cast<const char*>(data), 3) != "off")
-        {
-            std::cerr << "[mqtt] 잘못된 화재 모드 메시지\n";
+            std::cerr << "[mqtt] 잘못된 추론 모드 메시지\n";
             return;
         }
         {
             std::scoped_lock lock(owner->mutex);
-            owner->controlEnabled = enabled;
+            owner->controlMode = mode;
             owner->hasControlUpdate = true;
         }
         return;
     }
+    if (msg->topic == nullptr)
+    {
+        return;
+    }
     {
         std::scoped_lock lock(owner->mutex);
-        owner->latest.assign(data, data + msg->payloadlen);
-        owner->hasNew = true;
+        const std::string topicName = msg->topic;
+        const auto message = owner->pendingMessages.find(topicName);
+        if (message == owner->pendingMessages.end())
+        {
+            if (owner->pendingMessages.size() >= MAX_PENDING_TOPICS)
+            {
+                if (!owner->warnedTopicLimit)
+                {
+                    std::cerr << "[mqtt] 대기 중인 프레임 토픽이 너무 많아 새 토픽을 잠시 무시합니다\n";
+                    owner->warnedTopicLimit = true;
+                }
+                return;
+            }
+            owner->pendingTopics.push_back(topicName);
+            owner->pendingMessages.emplace(
+                topicName, std::vector<uint8_t>(data, data + msg->payloadlen));
+        }
+        else
+        {
+            message->second.assign(data, data + msg->payloadlen);
+        }
     }
     owner->messageArrived.notify_one();
 }
@@ -189,12 +224,13 @@ TMqttClient::TMqttClient(const std::string& /*host*/, int /*port*/, const std::s
 
 TMqttClient::~TMqttClient() = default;
 
-bool TMqttClient::WaitMessage(std::vector<uint8_t>& /*payload*/, std::chrono::milliseconds /*timeout*/)
+bool TMqttClient::WaitMessage(std::string& /*topic*/, std::vector<uint8_t>& /*payload*/,
+                              std::chrono::milliseconds /*timeout*/)
 {
     return false;
 }
 
-bool TMqttClient::TakeControlUpdate(bool& /*enabled*/)
+bool TMqttClient::TakeControlUpdate(std::string& /*mode*/)
 {
     return false;
 }

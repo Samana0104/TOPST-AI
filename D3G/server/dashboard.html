@@ -34,7 +34,7 @@ h2 { font-size: 1.05rem; }
   border-top: 1px solid var(--border);
 }
 .display-controls p { margin: 0; font-size: .88rem; color: var(--muted); }
-.fire-mode-status { color: var(--muted); font-size: .78rem; flex-basis: 100%; }
+.inference-mode-status { color: var(--muted); font-size: .78rem; flex-basis: 100%; }
 .mode-buttons { display: inline-flex; gap: 8px; }
 .mode-buttons button {
   display: inline-flex;
@@ -126,12 +126,12 @@ dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
       <p class="last-alert">마지막 위험 감지 —</p>
     </div>
     <footer class="display-controls">
-      <p>검출 표시</p>
+      <p>추론 모드</p>
       <div class="mode-buttons" role="group">
         <button type="button" data-mode="worker" aria-pressed="true">작업자</button>
         <button type="button" data-mode="fire" aria-pressed="false">화재</button>
       </div>
-      <small class="fire-mode-status" role="status" hidden></small>
+      <small class="inference-mode-status" role="status" hidden></small>
     </footer>
   </section>
 </template>
@@ -147,10 +147,11 @@ const labels = new Map(Object.entries({
 const fireLabels = ["fire", "smoke"];
 const cameraList = document.querySelector("#cameras");
 const panels = new Map();
-let fireModeEnabled = true;
-let fireModeAvailable = false;
-let fireModePending = false;
-let fireModeNotice = "";
+let workerEnabled = true;
+let fireEnabled = true;
+let inferenceModeAvailable = false;
+let inferenceModePending = false;
+let inferenceModeNotice = "";
 let dashboardState = null;
 
 function labelText(label) {
@@ -221,23 +222,17 @@ function addPanel(name) {
     placeholder: select(".placeholder"), summary: select(".summary"),
     lastAlert: select(".last-alert"), state: null, visibleResult: null,
     workerToggle: select('[data-mode="worker"]'), fireToggle: select('[data-mode="fire"]'),
-    fireModeStatus: select(".fire-mode-status"),
+    inferenceModeStatus: select(".inference-mode-status"),
     metrics: new Map(Array.from(section.querySelectorAll("[data-metric]"), (item) => [item.dataset.metric, item])),
   };
   select("h2").textContent = title;
-  select(".mode-buttons").setAttribute("aria-label", title + " 검출 표시");
-  if (name === "camera2") {
-    panel.fireToggle.disabled = true;
-    panel.fireModeStatus.hidden = false;
-  }
+  select(".mode-buttons").setAttribute("aria-label", "전체 카메라 추론 모드");
+  panel.inferenceModeStatus.hidden = false;
   for (const button of [panel.workerToggle, panel.fireToggle]) {
     button.addEventListener("click", () => {
-      if (name === "camera2" && button === panel.fireToggle) {
-        requestFireMode(!fireModeEnabled);
-        return;
-      }
-      button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
-      if (dashboardState) render(dashboardState);
+      const nextWorker = button === panel.workerToggle ? !workerEnabled : workerEnabled;
+      const nextFire = button === panel.fireToggle ? !fireEnabled : fireEnabled;
+      requestInferenceMode(nextWorker, nextFire);
     });
   }
   panel.image.alt = title + " 영상";
@@ -275,39 +270,58 @@ function showState(element, text, state) {
   element.dataset.state = state;
 }
 
-function updateFireMode(enabled, available) {
-  if (!fireModePending && typeof enabled === "boolean") fireModeEnabled = enabled;
-  fireModeAvailable = available;
-  const panel = panels.get("camera2");
-  if (!panel) return;
-  panel.fireToggle.setAttribute("aria-pressed", String(fireModeEnabled));
-  panel.fireToggle.disabled = !fireModeAvailable || fireModePending;
-  const status = fireModeNotice || (fireModeAvailable
-    ? (fireModePending ? "화재 모델 변경 중" : (fireModeEnabled ? "화재 모델 실행 요청됨" : "화재 모델 일시 중지 요청됨"))
+function updateInferenceMode(worker, fire, available) {
+  if (!inferenceModePending) {
+    if (typeof worker === "boolean") workerEnabled = worker;
+    if (typeof fire === "boolean") fireEnabled = fire;
+  }
+  inferenceModeAvailable = available;
+  const status = inferenceModeNotice || (inferenceModeAvailable
+    ? (inferenceModePending ? "추론 모드 변경 중" : "적용 토픽 전체 · " + modeText())
     : "MQTT 연결 끊김 · 제어 불가");
-  if (panel.fireModeStatus.textContent !== status) panel.fireModeStatus.textContent = status;
+  for (const panel of panels.values()) {
+    panel.workerToggle.setAttribute("aria-pressed", String(workerEnabled));
+    panel.fireToggle.setAttribute("aria-pressed", String(fireEnabled));
+    panel.workerToggle.disabled = !inferenceModeAvailable || inferenceModePending;
+    panel.fireToggle.disabled = !inferenceModeAvailable || inferenceModePending;
+    if (panel.inferenceModeStatus.textContent !== status) {
+      panel.inferenceModeStatus.textContent = status;
+    }
+  }
 }
 
-async function requestFireMode(enabled) {
-  if (!fireModeAvailable || fireModePending || enabled === fireModeEnabled) return;
-  fireModePending = true;
-  updateFireMode(fireModeEnabled, fireModeAvailable);
+function modeText() {
+  if (workerEnabled && fireEnabled) return "작업자 + 화재";
+  if (workerEnabled) return "작업자";
+  if (fireEnabled) return "화재";
+  return "추론 꺼짐";
+}
+
+async function requestInferenceMode(worker, fire) {
+  if (!inferenceModeAvailable || inferenceModePending
+      || (worker === workerEnabled && fire === fireEnabled)) return;
+  inferenceModePending = true;
+  updateInferenceMode(workerEnabled, fireEnabled, inferenceModeAvailable);
   try {
-    const response = await fetch("/fire-mode", {
+    const response = await fetch("/inference-mode", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({enabled}),
+      body: JSON.stringify({worker_enabled: worker, fire_enabled: fire}),
     });
-    if (!response.ok) throw new Error("화재 모드 변경 실패");
+    if (!response.ok) throw new Error("추론 모드 변경 실패");
     const state = await response.json();
-    fireModeNotice = "";
-    fireModeEnabled = state.enabled;
+    inferenceModeNotice = "";
+    workerEnabled = state.worker_enabled;
+    fireEnabled = state.fire_enabled;
   } catch {
-    fireModeNotice = "제어 실패 · MQTT 연결을 확인하세요";
+    inferenceModeNotice = "제어 실패 · MQTT 연결을 확인하세요";
   } finally {
-    fireModePending = false;
-    if (dashboardState) render({...dashboardState, fire_mode_enabled: fireModeEnabled});
-    else updateFireMode(fireModeEnabled, fireModeAvailable);
+    inferenceModePending = false;
+    if (dashboardState) {
+      render({...dashboardState, worker_enabled: workerEnabled, fire_enabled: fireEnabled});
+    } else {
+      updateInferenceMode(workerEnabled, fireEnabled, inferenceModeAvailable);
+    }
   }
 }
 
@@ -315,20 +329,16 @@ function updatePanel(name, state, mqttConnected) {
   const panel = panels.get(name);
   panel.state = state;
   const frameLive = Boolean(state?.frame_live && mqttConnected);
-  const result = frameLive && state.result_live ? state.result : null;
-  const workerVisible = panel.workerToggle.getAttribute("aria-pressed") === "true";
-  const fireVisible = panel.fireToggle.getAttribute("aria-pressed") === "true";
-  const anyVisible = workerVisible || fireVisible;
-  const isVisible = (label) => isWorkerLabel(label) ? workerVisible : fireVisible;
-  const fireResult = frameLive && fireVisible ? state.fire_result : null;
-  const hasVisibleResult = fireResult || (result && state.labels.some(isVisible));
-  const detections = (result?.detections ?? [])
-    .map((d) => ({...d, label: detectionLabel(state, d), width: result.width, height: result.height}))
-    .filter(({label}) => isVisible(label) && (!fireResult || isWorkerLabel(label)));
+  const workerResult = frameLive && workerEnabled && state?.result_live ? state.result : null;
+  const fireResult = frameLive && fireEnabled && state?.fire_result_live ? state.fire_result : null;
+  const anyEnabled = workerEnabled || fireEnabled;
+  const detections = (workerResult?.detections ?? [])
+    .map((d) => ({...d, label: detectionLabel(state, d), width: workerResult.width, height: workerResult.height}));
   for (const detection of fireResult?.detections ?? []) {
     const label = fireLabels[detection.cls];
     if (label) detections.push({...detection, label, width: fireResult.width, height: fireResult.height});
   }
+  const hasVisibleResult = Boolean(workerResult || fireResult);
   panel.visibleResult = hasVisibleResult ? {detections} : null;
   const groups = new Map();
   for (const detection of detections) {
@@ -339,19 +349,19 @@ function updatePanel(name, state, mqttConnected) {
     groups.set(label, group);
   }
   const warnings = [...groups.keys()].filter((label) =>
-    state.alert_labels.includes(label) || (fireResult && !isWorkerLabel(label)));
+    (state?.alert_labels ?? []).includes(label) || (fireResult && fireLabels.includes(label)));
   if (!state) {
     showState(panel.badge, "서버 상태 확인 불가", "warning");
   } else if (!mqttConnected) {
     showState(panel.badge, "MQTT 연결 끊김", "warning");
   } else if (!frameLive) {
     showState(panel.badge, state.frames ? "영상 수신 중단 · 감시 불가" : "영상 수신 대기", "warning");
-  } else if (!state.labels.length) {
-    showState(panel.badge, "영상 수신 중 · 추론 연결 없음", "live");
-  } else if (!anyVisible) {
-    showState(panel.badge, "영상 수신 중 · 검출 표시 꺼짐", "live");
+  } else if (!anyEnabled) {
+    showState(panel.badge, "영상 수신 중 · 추론 꺼짐", "live");
   } else if (!hasVisibleResult) {
-    const waiting = result || !state.results;
+    const waiting = !state
+      || (workerEnabled && (!state.results || state.result_live))
+      || (fireEnabled && (!state.fire_results || state.fire_result_live));
     showState(panel.badge, waiting ? "선택한 검출 결과 수신 대기" : "AI 결과 갱신 중단", "warning");
   } else {
     showState(panel.badge, warnings.length ? "위험 감지" : "감시 중", warnings.length ? "warning" : "live");
@@ -366,35 +376,34 @@ function updatePanel(name, state, mqttConnected) {
     panel.placeholder.textContent = panel.badge.textContent;
   }
 
+  const resultAges = [];
+  if (workerResult && state?.result_age_s != null) resultAges.push(state.result_age_s);
+  if (fireResult && state?.fire_result_age_s != null) resultAges.push(state.fire_result_age_s);
+  const latestResultAge = resultAges.length ? Math.min(...resultAges) : null;
   const metrics = [
     ["frame-rate", state?.frame_fps, " FPS"], ["frames", state?.frames, " 장"],
     ["frame-age", state?.frame_age_s, "초 전"], ["result-rate", state?.result_fps, " 건/s"],
-    ["infer-time", result?.infer_ms ?? fireResult?.infer_ms ?? state?.result?.infer_ms, " ms"],
-    ["result-age", state?.result_age_s, "초 전"],
+    ["infer-time", workerResult?.infer_ms ?? fireResult?.infer_ms, " ms"],
+    ["result-age", latestResultAge, "초 전"],
   ];
+  metrics[3][1] = (workerEnabled ? (state?.result_fps ?? 0) : 0)
+    + (fireEnabled ? (state?.fire_result_fps ?? 0) : 0);
   for (const [metric, number, unit] of metrics) {
     panel.metrics.get(metric).textContent = value(number, unit);
   }
-  if (!anyVisible) {
-    panel.summary.textContent = "검출 표시 꺼짐";
+  if (!anyEnabled) {
+    panel.summary.textContent = "추론 꺼짐";
   } else if (hasVisibleResult) {
-    const display = new Set([
-      ...state.alert_labels.filter((label) => state.labels.includes(label) && isVisible(label)), ...groups.keys(),
-    ]);
-    const parts = Array.from(display, (label) => {
-      const group = groups.get(label);
-      return labelText(label) + (group ? " " + group.count + "건 · " + Math.round(group.score * 100) + "%" : " 0건");
-    });
+    const parts = Array.from(groups, ([label, group]) =>
+      labelText(label) + " " + group.count + "건 · " + Math.round(group.score * 100) + "%");
     panel.summary.textContent = "검출 " + detections.length + "건" + (parts.length ? " | " + parts.join(" / ") : "");
-  } else if (state && !state.labels.length) {
-    panel.summary.textContent = "이 카메라에 연결된 추론 결과 없음";
   } else {
-    panel.summary.textContent = "현재 검출 결과 확인 불가";
+    panel.summary.textContent = "선택한 추론 결과 수신 대기";
   }
-  const resultAlert = state?.alert_labels.every(isVisible) ? state.last_alert_at : null;
-  const fireAlert = fireVisible ? state?.fire_last_alert_at : null;
+  const resultAlert = workerEnabled ? state?.last_alert_at : null;
+  const fireAlert = fireEnabled ? state?.fire_last_alert_at : null;
   const lastAlert = Math.max(resultAlert ?? 0, fireAlert ?? 0);
-  panel.lastAlert.hidden = !anyVisible;
+  panel.lastAlert.hidden = !anyEnabled;
   panel.lastAlert.textContent = "마지막 위험 감지 " + (lastAlert
     ? new Date(lastAlert * 1000).toLocaleString("ko-KR") : "—");
   draw(panel);
@@ -416,7 +425,7 @@ function render(data) {
       if (!(name in data.cameras)) removePanel(name);
     }
   }
-  updateFireMode(data?.fire_mode_enabled, mqtt);
+  updateInferenceMode(data?.worker_enabled, data?.fire_enabled, mqtt);
   const messages = [];
   for (const name of panels.keys()) {
     const warnings = updatePanel(name, data?.cameras[name], mqtt);

@@ -13,9 +13,9 @@ RECONNECT_MIN_S = 1
 RECONNECT_MAX_S = 10
 RATE_WINDOW_S = 5.0
 STALE_S = 2.0
-FIRE_MODE_TOPIC = "topst/ai-g-fire/control"
+INFERENCE_MODE_TOPIC = "topst/inference/mode"
 FIRE_RESULT_TOPIC = "topst/ai-g-fire/result"
-FIRE_MODE_QOS = 1
+INFERENCE_MODE_QOS = 1
 # 카메라는 아무 토픽으로나 보낼 수 있어서 전체를 구독하고, 결과 토픽이 아닌 JPEG 를 영상으로 받는다
 FRAME_FILTER = "#"
 JPEG_MAGIC = b"\xff\xd8"
@@ -41,9 +41,14 @@ class CameraState:
     result: dict | None = None
     results: int = 0
     result_at: float = 0.0
+    fire_result: dict | None = None
+    fire_results: int = 0
+    fire_result_at: float = 0.0
     last_alert_at: float | None = None
+    fire_last_alert_at: float | None = None
     frame_times: deque[float] = field(default_factory=deque)
     result_times: deque[float] = field(default_factory=deque)
+    fire_result_times: deque[float] = field(default_factory=deque)
 
 
 def recent_rate(times: deque[float], now: float) -> float:
@@ -91,11 +96,11 @@ def record_result(state: CameraState, result: dict, now: float) -> None:
 
 class MqttReceiver:
     def __init__(self, host: str, port: int, cameras: dict[str, CameraConfig], result_topic: str,
-                 fire_mode_topic: str = FIRE_MODE_TOPIC) -> None:
+                 inference_mode_topic: str = INFERENCE_MODE_TOPIC) -> None:
         self.host, self.port = host, port
-        self._fire_mode_topic = fire_mode_topic
-        self._fire_mode_enabled = True
-        self._fire_state = CameraState()
+        self._inference_mode_topic = inference_mode_topic
+        self._worker_enabled = True
+        self._fire_enabled = True
         self.cameras = dict(cameras)          # 자동 추가 카메라가 붙으므로 복사본
         self._dynamic: set[str] = set()
         self._rejected: set[str] = set()
@@ -139,25 +144,41 @@ class MqttReceiver:
         if not reason_code.is_failure:
             client.subscribe(self._subscriptions)
             with self._lock:
-                payload = b"on" if self._fire_mode_enabled else b"off"
-                info = client.publish(self._fire_mode_topic, payload, qos=FIRE_MODE_QOS, retain=True)
+                payload = self._mode_payload(self._worker_enabled, self._fire_enabled)
+                info = client.publish(
+                    self._inference_mode_topic, payload, qos=INFERENCE_MODE_QOS, retain=True,
+                )
             if info.rc != mqtt.MQTT_ERR_SUCCESS:
-                print(f"[mqtt] 화재 모드 상태 전송 실패: {mqtt.error_string(info.rc)}")
+                print(f"[mqtt] 추론 모드 상태 전송 실패: {mqtt.error_string(info.rc)}")
 
-    def set_fire_mode(self, enabled: bool) -> bool:
-        payload = b"on" if enabled else b"off"
+    @staticmethod
+    def _mode_payload(worker_enabled: bool, fire_enabled: bool) -> bytes:
+        if worker_enabled and fire_enabled:
+            return b"both"
+        if worker_enabled:
+            return b"construction"
+        if fire_enabled:
+            return b"fire"
+        return b"off"
+
+    def set_inference_mode(self, worker_enabled: bool, fire_enabled: bool) -> bool:
+        payload = self._mode_payload(worker_enabled, fire_enabled)
         with self._lock:
             if not self._client.is_connected():
                 return False
             info = self._client.publish(
-                self._fire_mode_topic, payload, qos=FIRE_MODE_QOS, retain=True,
+                self._inference_mode_topic, payload, qos=INFERENCE_MODE_QOS, retain=True,
             )
             if info.rc != mqtt.MQTT_ERR_SUCCESS:
-                print(f"[mqtt] 화재 모드 전송 실패: {mqtt.error_string(info.rc)}")
+                print(f"[mqtt] 추론 모드 전송 실패: {mqtt.error_string(info.rc)}")
                 return False
-            self._fire_mode_enabled = enabled
-            if not enabled:
-                self._fire_state.result = None
+            self._worker_enabled = worker_enabled
+            self._fire_enabled = fire_enabled
+            for state in self._states.values():
+                if not worker_enabled:
+                    state.result = None
+                if not fire_enabled:
+                    state.fire_result = None
             return True
 
     def _on_frame(self, client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
@@ -187,7 +208,8 @@ class MqttReceiver:
                 self._rejected.add(topic)
                 print(f"[mqtt] 카메라를 더 추가할 수 없어 무시: {topic} (최대 {MAX_CAMERAS})")
             return None
-        self.cameras[topic] = CameraConfig(topic, "", (), frozenset())
+        labels = next(iter(self.cameras.values())).labels
+        self.cameras[topic] = CameraConfig(topic, "", labels, frozenset())
         self._states[topic] = CameraState()
         self._frame_cameras[topic] = topic
         self._dynamic.add(topic)
@@ -216,21 +238,44 @@ class MqttReceiver:
             print(f"[mqtt] 결과 형식 아님: {msg.topic}")
             return
 
-        camera = result.get("camera", self._default_result_cameras.get(msg.topic))
+        frame_topic = result.get("frame_topic")
+        if frame_topic is not None and not isinstance(frame_topic, str):
+            print(f"[mqtt] 결과 frame_topic 형식 오류: {msg.topic}")
+            return
         with self._lock:
             now = time.monotonic()
             self._result = result
             self._result_at = now
             self._results += 1
-            if msg.topic == FIRE_RESULT_TOPIC:
-                if self._fire_mode_enabled and valid_result(result):
-                    record_result(self._fire_state, result, now)
-                    if any(d["cls"] in (0, 1) for d in result["detections"]):
-                        self._fire_state.last_alert_at = time.time()
+            if isinstance(frame_topic, str):
+                camera = self._frame_cameras.get(frame_topic)
+            else:
+                camera = result.get("camera", self._default_result_cameras.get(msg.topic))
+                if msg.topic == FIRE_RESULT_TOPIC and camera is None:
+                    camera = "camera2"
+            state = self._states.get(camera) if isinstance(camera, str) else None
+            if state is None or not valid_result(result):
                 return
-            cfg = self.cameras.get(camera) if isinstance(camera, str) else None
-            if cfg is not None and cfg.result_topic == msg.topic and valid_result(result):
-                state = self._states[camera]
+            if msg.topic == FIRE_RESULT_TOPIC:
+                if self._fire_enabled:
+                    state.fire_result = {
+                        key: result[key] for key in ("width", "height", "infer_ms")
+                    }
+                    state.fire_result["detections"] = [
+                        {key: d[key] for key in ("cls", "score", "box")}
+                        for d in result["detections"]
+                    ]
+                    state.fire_results += 1
+                    state.fire_result_at = now
+                    state.fire_result_times.append(now)
+                    recent_rate(state.fire_result_times, now)
+                    if any(d["cls"] in (0, 1) for d in result["detections"]):
+                        state.fire_last_alert_at = time.time()
+                return
+            cfg = self.cameras.get(camera)
+            if self._worker_enabled and cfg is not None:
+                if frame_topic is None and cfg.result_topic != msg.topic:
+                    return
                 record_result(state, result, now)
                 if any(d["cls"] < len(cfg.labels) and cfg.labels[d["cls"]] in cfg.alert_labels
                        for d in result["detections"]):
@@ -271,9 +316,14 @@ class MqttReceiver:
             for name, state in self._states.items():
                 frame_age = now - state.frame_at if state.frames else None
                 result_age = now - state.result_at if state.results else None
+                fire_result_age = now - state.fire_result_at if state.fire_results else None
                 frame_live = frame_age is not None and frame_age <= STALE_S
                 result_live = (frame_live and result_age is not None and result_age <= STALE_S
                                and state.result_at >= state.active_since)
+                fire_result_live = (
+                    frame_live and fire_result_age is not None and fire_result_age <= STALE_S
+                    and state.fire_result_at >= state.active_since
+                )
                 cameras[name] = {
                     "frames": state.frames,
                     "frame_fps": recent_rate(state.frame_times, now),
@@ -285,17 +335,18 @@ class MqttReceiver:
                     "result_live": result_live,
                     "result": state.result,
                     "last_alert_at": state.last_alert_at,
+                    "fire_results": state.fire_results,
+                    "fire_result_fps": recent_rate(state.fire_result_times, now),
+                    "fire_result_age_s": round(fire_result_age, 2) if fire_result_age is not None else None,
+                    "fire_result_live": fire_result_live,
+                    "fire_result": state.fire_result,
+                    "fire_last_alert_at": state.fire_last_alert_at,
                     "labels": self.cameras[name].labels,
                     "alert_labels": sorted(self.cameras[name].alert_labels),
                 }
-                if name == "camera2":
-                    fire = self._fire_state
-                    fire_live = (frame_live and now - fire.result_at <= STALE_S
-                                 and fire.result_at >= state.active_since)
-                    cameras[name]["fire_result"] = fire.result if fire_live else None
-                    cameras[name]["fire_last_alert_at"] = fire.last_alert_at
             return {
                 "mqtt_connected": self._client.is_connected(),
-                "fire_mode_enabled": self._fire_mode_enabled,
+                "worker_enabled": self._worker_enabled,
+                "fire_enabled": self._fire_enabled,
                 "cameras": cameras,
             }

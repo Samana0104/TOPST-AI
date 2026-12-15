@@ -11,8 +11,12 @@ if [ $# -eq 0 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
   ./run.sh ai-g-cpu <image>                   CPU(onnxruntime) 로 확인
   ./run.sh <board> <image> --dump             outputs/ 에 텐서 덤프
   ./run.sh mqtt [board] [frame-topic]          상주: 선택한 모델로 카메라 프레임 추론
+                                                기본 토픽: topst/+/frame (모든 카메라)
   BROKER=10.10.16.136 ./run.sh mqtt           브로커 주소 바꾸기
-  ./run.sh mqtt ai-g-fire topst/camera2/frame  Camera 2 + ai-g-fire 모델
+  ./run.sh mqtt ai-g                           작업자 모델
+  ./run.sh mqtt ai-g-fire                      화재 모델
+  ./run.sh mqtt ai-g-fire topst/camera2/frame  특정 카메라 토픽만 구독
+모드 제어: D3-G 웹의 작업자/화재 토글 (두 모델 프로세스 모두 실행 필요)
 board: boards/*.json 의 이름 (ai-g, ai-g-cpu, ai-g-fire)
 EOF
     exit 0

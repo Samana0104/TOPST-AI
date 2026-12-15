@@ -1,5 +1,6 @@
-"""D3-G 서버: Raspberry Pi 카메라 영상과 AI-G 추론 결과를 MQTT 로 받아 웹으로 제공.
-    Pi ──topst/camera/frame──▶ 브로커(D3-G) ──▶ AI-G (NPU 추론) ──topst/ai-g/result──▶ 여기
+"""D3-G 서버: 카메라 영상과 작업자·화재 AI-G 추론 결과를 MQTT 로 받아 웹으로 제공.
+    카메라 프레임: topst/+/frame
+    작업자·화재 결과: topst/ai-g/result, topst/ai-g-fire/result
     http://<D3-G IP>:8000/         영상 + 검출 박스
     http://<D3-G IP>:8000/docs     API 문서
 """
@@ -12,11 +13,11 @@ from pathlib import Path
 from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 
-from .mqtt_receiver import FIRE_MODE_TOPIC, CameraConfig, MqttReceiver
+from .mqtt_receiver import INFERENCE_MODE_TOPIC, CameraConfig, MqttReceiver
 
 MQTT_HOST = os.environ.get("MQTT_HOST", "127.0.0.1")   # 브로커(mosquitto)는 D3-G 에서 돈다
 MQTT_PORT = int(os.environ.get("MQTT_PORT", "1883"))
-# Client/config.json, TOPST/cpp/main.cpp 와 같은 토픽
+# Camera 1 기본 입력 토픽. AI-G 는 topst/+/frame 패턴으로 모든 카메라 토픽을 구독한다.
 FRAME_TOPIC = os.environ.get("FRAME_TOPIC", "topst/camera/frame")
 RESULT_TOPIC = os.environ.get("RESULT_TOPIC", "topst/+/result")   # + = 보드 설정 이름
 AI_G_RESULT_TOPIC = "topst/ai-g/result"
@@ -39,7 +40,7 @@ CAMERAS = {
 }
 STREAM_POLL_S = 0.02
 
-receiver = MqttReceiver(MQTT_HOST, MQTT_PORT, CAMERAS, RESULT_TOPIC, FIRE_MODE_TOPIC)
+receiver = MqttReceiver(MQTT_HOST, MQTT_PORT, CAMERAS, RESULT_TOPIC, INFERENCE_MODE_TOPIC)
 
 
 @asynccontextmanager
@@ -62,11 +63,11 @@ def cameras() -> dict:
     return receiver.dashboard()
 
 
-@app.post("/fire-mode")
-def set_fire_mode(enabled: bool = Body(embed=True)) -> dict:
-    if not receiver.set_fire_mode(enabled):
-        raise HTTPException(503, "MQTT 브로커에 연결되지 않아 화재 모드를 변경하지 못함")
-    return {"enabled": enabled}
+@app.post("/inference-mode")
+def set_inference_mode(worker_enabled: bool = Body(), fire_enabled: bool = Body()) -> dict:
+    if not receiver.set_inference_mode(worker_enabled, fire_enabled):
+        raise HTTPException(503, "MQTT 브로커에 연결되지 않아 추론 모드를 변경하지 못함")
+    return {"worker_enabled": worker_enabled, "fire_enabled": fire_enabled}
 
 
 def check_camera(camera: str) -> None:

@@ -24,3 +24,13 @@ make run-cpp BOARD=d3-g IMAGE=samples/test.jpg
 
 ## 보드별 설정을 바꿀 때
 전처리 값(`color`, `letterbox`, `scale`, `mean`, `std`, `layout`)은 **학습할 때 쓴 값과 같아야** 한다.
+
+## 작업자·화재 모델 동시 실행
+AI-G에서 각 모델을 별도 터미널로 실행한다. 두 프로세스가 모델을 계속 로드한 채 기본 토픽 `topst/+/frame`의 모든 JPEG 프레임을 구독한다.
+
+```sh
+./run.sh mqtt ai-g
+./run.sh mqtt ai-g-fire
+```
+
+D3-G 웹의 `작업자`와 `화재` 토글은 모든 카메라 토픽에 적용된다. 둘 다 켜거나 끄는 조합으로 작업자만, 화재만, 둘 다, 둘 다 끔을 선택한다. 끈 모델은 메모리에 유지되며 추론만 건너뛴다. 결과 JSON의 `frame_topic`으로 입력 카메라를 식별한다.

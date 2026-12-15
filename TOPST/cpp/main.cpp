@@ -28,10 +28,10 @@ namespace
 {
 constexpr int EXIT_USAGE = 2;
 constexpr int DEFAULT_MQTT_PORT = 1883;
-// Client/config.json, D3G/server/app.py 와 같은 토픽
-const std::string FRAME_TOPIC = "topst/camera/frame";
+// Client 프레임 토픽을 포함하는 구독 패턴
+const std::string FRAME_TOPIC = "topst/+/frame";
 const std::string RESULT_TOPIC_PREFIX = "topst/"; // + <board>/result, D3-G 는 topst/+/result 를 구독
-const std::string FIRE_MODE_TOPIC = "topst/ai-g-fire/control";
+const std::string INFERENCE_MODE_TOPIC = "topst/inference/mode";
 constexpr std::chrono::milliseconds FRAME_WAIT{500}; // 종료 신호를 이 간격으로 확인
 constexpr std::chrono::seconds REPORT_INTERVAL{5};
 constexpr int DETECTION_FIELDS = 6; // x1, y1, x2, y2, score, class (TNpuBackend 출력)
@@ -55,13 +55,70 @@ double ElapsedMs(const std::chrono::steady_clock::time_point start)
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
-// {"board":..,"width":..,"height":..,"infer_ms":..,"detections":[{"cls":0,"score":..,"box":[x1,y1,x2,y2]}]}
+std::string EscapeJson(const std::string& value)
+{
+    std::string escaped;
+    for (const unsigned char c : value)
+    {
+        switch (c)
+        {
+        case '"':
+            escaped += "\\\"";
+            break;
+        case '\\':
+            escaped += "\\\\";
+            break;
+        case '\b':
+            escaped += "\\b";
+            break;
+        case '\f':
+            escaped += "\\f";
+            break;
+        case '\n':
+            escaped += "\\n";
+            break;
+        case '\r':
+            escaped += "\\r";
+            break;
+        case '\t':
+            escaped += "\\t";
+            break;
+        default:
+            if (c < 0x20)
+            {
+                constexpr char HEX[] = "0123456789abcdef";
+                escaped += "\\u00";
+                escaped += HEX[c >> 4];
+                escaped += HEX[c & 0x0f];
+            }
+            else
+            {
+                escaped += static_cast<char>(c);
+            }
+            break;
+        }
+    }
+    return escaped;
+}
+
+bool ModelEnabled(const std::string& board, const std::string& mode)
+{
+    if (board == "ai-g-fire")
+    {
+        return mode == "fire" || mode == "both";
+    }
+    return mode == "construction" || mode == "both";
+}
+
+// {"board":..,"frame_topic":..,"width":..,"height":..,"infer_ms":..,"detections":[...]}
 // 박스는 원본(카메라) 이미지 픽셀 기준
-std::string ResultJson(const KTopst::TConfig& cfg, const cv::Mat& img, const KTopst::TTensor& det, const double inferMs)
+std::string ResultJson(const KTopst::TConfig& cfg, const std::string& frameTopic, const cv::Mat& img,
+                       const KTopst::TTensor& det, const double inferMs)
 {
     const KTopst::TLetterbox lb = KTopst::ComputeLetterbox(img.cols, img.rows, cfg);
     std::ostringstream out;
-    out << "{\"board\":\"" << cfg.board << "\",\"width\":" << img.cols << ",\"height\":" << img.rows
+    out << "{\"board\":\"" << cfg.board << "\",\"frame_topic\":\"" << EscapeJson(frameTopic)
+        << "\",\"width\":" << img.cols << ",\"height\":" << img.rows
         << ",\"infer_ms\":" << inferMs << ",\"detections\":[";
     const size_t count = det.data.size() / DETECTION_FIELDS;
     for (size_t i = 0; i < count; ++i)
@@ -93,28 +150,27 @@ int ServeMqtt(const KTopst::TConfig& cfg, const std::string& host, const int por
     const char* configuredFrameTopic = std::getenv("FRAME_TOPIC");
     const std::string frameTopic = configuredFrameTopic != nullptr && *configuredFrameTopic != '\0'
         ? configuredFrameTopic : FRAME_TOPIC;
-    const std::string controlTopic = cfg.board == "ai-g-fire" ? FIRE_MODE_TOPIC : "";
-    KTopst::TMqttClient mqtt(host, port, "topst-" + cfg.board, frameTopic, controlTopic);
+    KTopst::TMqttClient mqtt(host, port, "topst-" + cfg.board, frameTopic, INFERENCE_MODE_TOPIC);
     const std::string resultTopic = RESULT_TOPIC_PREFIX + cfg.board + "/result";
     std::cerr << "[" << cfg.board << "] mqtt://" << host << ":" << port << "  " << frameTopic << " -> "
-              << resultTopic << "  (Ctrl+C 로 종료)\n";
+              << resultTopic << "  (제어: " << INFERENCE_MODE_TOPIC << ", Ctrl+C 로 종료)\n";
 
+    std::string mode = "both";
     std::vector<uint8_t> jpg;
+    std::string sourceTopic;
     int frames = 0;
     double inferTotalMs = 0.0;
-    bool fireModeEnabled = true;
     std::chrono::steady_clock::time_point lastReport = std::chrono::steady_clock::now();
     while (!stopRequested)
     {
-        const bool hasFrame = mqtt.WaitMessage(jpg, FRAME_WAIT);
-        bool requestedFireMode = fireModeEnabled;
-        if (mqtt.TakeControlUpdate(requestedFireMode))
+        const bool hasFrame = mqtt.WaitMessage(sourceTopic, jpg, FRAME_WAIT);
+        std::string requestedMode = mode;
+        if (mqtt.TakeControlUpdate(requestedMode))
         {
-            fireModeEnabled = requestedFireMode;
-            std::cerr << "[" << cfg.board << "] 화재 모델 "
-                      << (fireModeEnabled ? "ON" : "OFF") << "\n";
+            mode = requestedMode;
+            std::cerr << "[" << cfg.board << "] 추론 모드: " << mode << "\n";
         }
-        if (hasFrame && fireModeEnabled)
+        if (hasFrame && ModelEnabled(cfg.board, mode))
         {
             const cv::Mat img = cv::imdecode(jpg, cv::IMREAD_COLOR);
             if (img.empty())
@@ -130,7 +186,7 @@ int ServeMqtt(const KTopst::TConfig& cfg, const std::string& host, const int por
             {
                 throw std::runtime_error("MQTT 모드는 detection 결과 {N, 6} 를 내는 백엔드(npu)만 지원");
             }
-            mqtt.Publish(resultTopic, ResultJson(cfg, img, outputs[0], ms));
+            mqtt.Publish(resultTopic, ResultJson(cfg, sourceTopic, img, outputs[0], ms));
             ++frames;
             inferTotalMs += ms;
         }
