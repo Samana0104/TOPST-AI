@@ -17,19 +17,22 @@ struct TMosquittoDeleter
     void operator()(mosquitto* client) const;
 };
 
-// libmosquitto 클라이언트. 한 토픽을 구독해 가장 최근 메시지 1개만 들고 있는다
+// libmosquitto 클라이언트. 영상은 최신 메시지만 보관하고, 선택적 제어 토픽은 최신 상태만 보관한다
 // (추론이 카메라보다 느리면 지난 프레임은 버린다: 실시간이라 쌓아 둘 이유가 없다)
 // 연결·재연결은 libmosquitto 의 백그라운드 스레드가 한다. 브로커가 늦게 떠도 생성은 성공한다
 class TMqttClient final
 {
 public:
-    TMqttClient(const std::string& host, int port, const std::string& clientId, const std::string& subscribeTopic);
+    TMqttClient(const std::string& host, int port, const std::string& clientId,
+                const std::string& subscribeTopic, const std::string& controlTopic = "");
     ~TMqttClient();
     TMqttClient(const TMqttClient&) = delete;
     TMqttClient& operator=(const TMqttClient&) = delete;
 
     // timeout 안에 새 메시지가 오면 payload 로 옮기고 true
     [[nodiscard]] bool WaitMessage(std::vector<uint8_t>& payload, std::chrono::milliseconds timeout);
+    // 새 제어 상태가 있으면 enabled 에 넣고 true
+    [[nodiscard]] bool TakeControlUpdate(bool& enabled);
     // 연결이 끊겨 있으면 보내지 않고 false (실시간 결과라 쌓아 두지 않는다)
     bool Publish(const std::string& topicName, const std::string& payload);
     [[nodiscard]] bool IsConnected() const;
@@ -40,11 +43,14 @@ private:
     static void OnMessage(mosquitto* client, void* self, const mosquitto_message* msg);
 
     std::string topic;
+    std::string controlTopic;
     std::unique_ptr<mosquitto, TMosquittoDeleter> client;
     mutable std::mutex mutex;
     std::condition_variable messageArrived;
     std::vector<uint8_t> latest;
     bool hasNew = false;
+    bool controlEnabled = true;
+    bool hasControlUpdate = false;
     bool connected = false;
 };
 } // namespace KTopst

@@ -14,7 +14,7 @@ D3-G에서 `make -C D3G run`을 실행하고 `http://10.10.16.136:8000/`을 연�
 
 - Raspberry Pi에서 Camera 1은 `make -C Client run`으로 실행한다 (설정은 `Client/config.json`). Camera 2는 `Client/` 폴더에서 `.venv/bin/python main.py --camera /dev/video2 --topic topst/camera2/frame`처럼 실제 장치 경로를 지정해 실행한다. USB를 뺐다 꽂을 때 장치 번호가 바뀌는 환경에서는 `/dev/v4l/by-id/` 아래의 고정 경로를 사용한다.
 - `Window/run.bat` 메뉴 5는 AI-G 대상 폴더명을 묻고, 최신 `export\npu_N`을 해당 경로로 보낸다. 예: 대상 `npu_construct` → `models/npu_construct/`. 해당 경로를 가리키는 보드 설정을 선택해 카메라마다 다른 모델을 사용할 수 있다.
-- AI-G의 `TOPST/`에서 `./run.sh mqtt`를 실행하면 모델 설정을 선택할 수 있다. 카메라 2는 `./run.sh mqtt ai-g-fire topst/camera2/frame`으로 실행한다. 카메라별 프로세스는 각기 다른 터미널에서 실행하고, 각각 카메라 토픽과 보드(모델) 설정을 선택한다.
+- AI-G의 `TOPST/`에서 건설 모델과 화재 모델을 각각 별도 터미널에서 실행한다. 화재 모델은 `./run.sh mqtt ai-g-fire topst/camera2/frame`으로 실행한다. 두 프로세스가 각각의 모델을 메모리에 올리며, 대시보드 Camera 2의 화재 모드 버튼은 화재 모델 추론만 일시 중지/재개하고 건설 모델에는 영향을 주지 않는다. OFF 상태에서도 화재 모델은 메모리에 유지된다.
 - 기본 클래스 순서는 작업자 안전 `helmet,no-helmet,no-vest,person,vest`, 화재 `Fire,Smoke`다. AI-G에 올린 모델의 `data.yaml` 순서가 다르면 D3-G 서버의 `CAMERA1_LABELS`, `CAMERA2_LABELS`를 해당 순서의 쉼표 구분 목록으로 지정한다.
 
 ## 가상 카메라 (테스트·시연용)

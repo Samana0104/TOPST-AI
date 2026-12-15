@@ -31,6 +31,7 @@ constexpr int DEFAULT_MQTT_PORT = 1883;
 // Client/config.json, D3G/server/app.py 와 같은 토픽
 const std::string FRAME_TOPIC = "topst/camera/frame";
 const std::string RESULT_TOPIC_PREFIX = "topst/"; // + <board>/result, D3-G 는 topst/+/result 를 구독
+const std::string FIRE_MODE_TOPIC = "topst/ai-g-fire/control";
 constexpr std::chrono::milliseconds FRAME_WAIT{500}; // 종료 신호를 이 간격으로 확인
 constexpr std::chrono::seconds REPORT_INTERVAL{5};
 constexpr int DETECTION_FIELDS = 6; // x1, y1, x2, y2, score, class (TNpuBackend 출력)
@@ -92,7 +93,8 @@ int ServeMqtt(const KTopst::TConfig& cfg, const std::string& host, const int por
     const char* configuredFrameTopic = std::getenv("FRAME_TOPIC");
     const std::string frameTopic = configuredFrameTopic != nullptr && *configuredFrameTopic != '\0'
         ? configuredFrameTopic : FRAME_TOPIC;
-    KTopst::TMqttClient mqtt(host, port, "topst-" + cfg.board, frameTopic);
+    const std::string controlTopic = cfg.board == "ai-g-fire" ? FIRE_MODE_TOPIC : "";
+    KTopst::TMqttClient mqtt(host, port, "topst-" + cfg.board, frameTopic, controlTopic);
     const std::string resultTopic = RESULT_TOPIC_PREFIX + cfg.board + "/result";
     std::cerr << "[" << cfg.board << "] mqtt://" << host << ":" << port << "  " << frameTopic << " -> "
               << resultTopic << "  (Ctrl+C 로 종료)\n";
@@ -100,10 +102,19 @@ int ServeMqtt(const KTopst::TConfig& cfg, const std::string& host, const int por
     std::vector<uint8_t> jpg;
     int frames = 0;
     double inferTotalMs = 0.0;
+    bool fireModeEnabled = true;
     std::chrono::steady_clock::time_point lastReport = std::chrono::steady_clock::now();
     while (!stopRequested)
     {
-        if (mqtt.WaitMessage(jpg, FRAME_WAIT))
+        const bool hasFrame = mqtt.WaitMessage(jpg, FRAME_WAIT);
+        bool requestedFireMode = fireModeEnabled;
+        if (mqtt.TakeControlUpdate(requestedFireMode))
+        {
+            fireModeEnabled = requestedFireMode;
+            std::cerr << "[" << cfg.board << "] 화재 모델 "
+                      << (fireModeEnabled ? "ON" : "OFF") << "\n";
+        }
+        if (hasFrame && fireModeEnabled)
         {
             const cv::Mat img = cv::imdecode(jpg, cv::IMREAD_COLOR);
             if (img.empty())

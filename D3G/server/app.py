@@ -9,10 +9,10 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 
-from .mqtt_receiver import CameraConfig, MqttReceiver
+from .mqtt_receiver import FIRE_MODE_TOPIC, CameraConfig, MqttReceiver
 
 MQTT_HOST = os.environ.get("MQTT_HOST", "127.0.0.1")   # 브로커(mosquitto)는 D3-G 에서 돈다
 MQTT_PORT = int(os.environ.get("MQTT_PORT", "1883"))
@@ -37,7 +37,7 @@ CAMERAS = {
 }
 STREAM_POLL_S = 0.02
 
-receiver = MqttReceiver(MQTT_HOST, MQTT_PORT, CAMERAS, RESULT_TOPIC)
+receiver = MqttReceiver(MQTT_HOST, MQTT_PORT, CAMERAS, RESULT_TOPIC, FIRE_MODE_TOPIC)
 
 
 @asynccontextmanager
@@ -58,6 +58,13 @@ def index() -> str:
 @app.get("/cameras")
 def cameras() -> dict:
     return receiver.dashboard()
+
+
+@app.post("/fire-mode")
+def set_fire_mode(enabled: bool = Body(embed=True)) -> dict:
+    if not receiver.set_fire_mode(enabled):
+        raise HTTPException(503, "MQTT 브로커에 연결되지 않아 화재 모드를 변경하지 못함")
+    return {"enabled": enabled}
 
 
 def check_camera(camera: str) -> None:

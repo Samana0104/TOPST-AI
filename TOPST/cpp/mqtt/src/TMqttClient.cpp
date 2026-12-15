@@ -23,8 +23,8 @@ void TMosquittoDeleter::operator()(mosquitto* client) const
 }
 
 TMqttClient::TMqttClient(const std::string& host, const int port, const std::string& clientId,
-                         const std::string& subscribeTopic)
-    : topic(subscribeTopic)
+                         const std::string& subscribeTopic, const std::string& controlTopicValue)
+    : topic(subscribeTopic), controlTopic(controlTopicValue)
 {
     mosquitto_lib_init();
     client.reset(mosquitto_new(clientId.c_str(), true, this));
@@ -73,6 +73,18 @@ bool TMqttClient::WaitMessage(std::vector<uint8_t>& payload, const std::chrono::
     return true;
 }
 
+bool TMqttClient::TakeControlUpdate(bool& enabled)
+{
+    std::scoped_lock lock(mutex);
+    if (!hasControlUpdate)
+    {
+        return false;
+    }
+    enabled = controlEnabled;
+    hasControlUpdate = false;
+    return true;
+}
+
 bool TMqttClient::Publish(const std::string& topicName, const std::string& payload)
 {
     if (!IsConnected())
@@ -104,6 +116,15 @@ void TMqttClient::OnConnect(mosquitto* client, void* self, const int rc)
     {
         std::cerr << "[mqtt] 구독 실패 " << owner->topic << " (" << mosquitto_strerror(subRc) << ")\n";
     }
+    if (!owner->controlTopic.empty())
+    {
+        const int controlRc = mosquitto_subscribe(client, nullptr, owner->controlTopic.c_str(), QOS_AT_MOST_ONCE);
+        if (controlRc != MOSQ_ERR_SUCCESS)
+        {
+            std::cerr << "[mqtt] 제어 토픽 구독 실패 " << owner->controlTopic << " ("
+                      << mosquitto_strerror(controlRc) << ")\n";
+        }
+    }
     std::scoped_lock lock(owner->mutex);
     owner->connected = true;
 }
@@ -123,6 +144,25 @@ void TMqttClient::OnMessage(mosquitto* /*client*/, void* self, const mosquitto_m
 {
     TMqttClient* owner = static_cast<TMqttClient*>(self);
     const uint8_t* data = static_cast<const uint8_t*>(msg->payload);
+    if (!owner->controlTopic.empty() && msg->topic != nullptr && owner->controlTopic == msg->topic)
+    {
+        bool enabled = false;
+        if (msg->payloadlen == 2 && std::string(reinterpret_cast<const char*>(data), 2) == "on")
+        {
+            enabled = true;
+        }
+        else if (msg->payloadlen != 3 || std::string(reinterpret_cast<const char*>(data), 3) != "off")
+        {
+            std::cerr << "[mqtt] 잘못된 화재 모드 메시지\n";
+            return;
+        }
+        {
+            std::scoped_lock lock(owner->mutex);
+            owner->controlEnabled = enabled;
+            owner->hasControlUpdate = true;
+        }
+        return;
+    }
     {
         std::scoped_lock lock(owner->mutex);
         owner->latest.assign(data, data + msg->payloadlen);
@@ -142,7 +182,7 @@ void TMosquittoDeleter::operator()(mosquitto* /*client*/) const
 }
 
 TMqttClient::TMqttClient(const std::string& /*host*/, int /*port*/, const std::string& /*clientId*/,
-                         const std::string& /*subscribeTopic*/)
+                         const std::string& /*subscribeTopic*/, const std::string& /*controlTopic*/)
 {
     throw std::runtime_error("MQTT 미포함 빌드: AI-G 용은 make build-aig");
 }
@@ -150,6 +190,11 @@ TMqttClient::TMqttClient(const std::string& /*host*/, int /*port*/, const std::s
 TMqttClient::~TMqttClient() = default;
 
 bool TMqttClient::WaitMessage(std::vector<uint8_t>& /*payload*/, std::chrono::milliseconds /*timeout*/)
+{
+    return false;
+}
+
+bool TMqttClient::TakeControlUpdate(bool& /*enabled*/)
 {
     return false;
 }

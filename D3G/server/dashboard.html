@@ -109,11 +109,11 @@ dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
     <footer class="fire-mode">
       <div>
         <p class="fire-mode-label">화재 모드</p>
-        <small>모델 제어 연결 예정</small>
+        <small>화재 모델 상태 확인 중</small>
       </div>
       <div class="mode-buttons" role="group">
-        <button type="button" aria-pressed="true" disabled>OFF</button>
-        <button type="button" aria-pressed="false" disabled>ON</button>
+        <button type="button" data-enabled="false" aria-pressed="false" disabled>OFF</button>
+        <button type="button" data-enabled="true" aria-pressed="true" disabled>ON</button>
       </div>
     </footer>
   </section>
@@ -131,6 +131,10 @@ const labels = new Map(Object.entries({
 const fireLabels = new Set(["fire", "smoke"]);
 const cameraList = document.querySelector("#cameras");
 const panels = new Map();
+let fireModeEnabled = true;
+let fireModeAvailable = false;
+let fireModePending = false;
+let fireModeNotice = "";
 
 function labelText(label) {
   return labels.get(label) ?? label;
@@ -198,11 +202,17 @@ function addPanel(name) {
   const panel = {
     section, image: select("img"), canvas: select("canvas"), badge: select(".state"),
     placeholder: select(".placeholder"), summary: select(".summary"),
-    lastAlert: select(".last-alert"), state: null, workerResult: null,
+    lastAlert: select(".last-alert"), fireModeStatus: select(".fire-mode small"),
+    fireModeButtons: Array.from(select(".mode-buttons").querySelectorAll("button")),
+    state: null, workerResult: null,
     metrics: new Map(Array.from(section.querySelectorAll("[data-metric]"), (item) => [item.dataset.metric, item])),
   };
   select("h2").textContent = title;
   select(".mode-buttons").setAttribute("aria-label", title + " 화재 모드");
+  select(".fire-mode").hidden = name !== "camera2";
+  for (const button of panel.fireModeButtons) {
+    button.addEventListener("click", () => requestFireMode(button.dataset.enabled === "true"));
+  }
   panel.image.alt = title + " 영상";
   panel.image.onload = () => draw(panel);
   panel.image.onerror = () => {
@@ -236,6 +246,42 @@ function value(number, unit) {
 function showState(element, text, state) {
   if (element.textContent !== text) element.textContent = text;
   element.dataset.state = state;
+}
+
+function updateFireMode(enabled, available) {
+  if (typeof enabled === "boolean") fireModeEnabled = enabled;
+  fireModeAvailable = available;
+  const panel = panels.get("camera2");
+  if (!panel) return;
+  for (const button of panel.fireModeButtons) {
+    button.setAttribute("aria-pressed", String((button.dataset.enabled === "true") === fireModeEnabled));
+    button.disabled = !fireModeAvailable || fireModePending;
+  }
+  panel.fireModeStatus.textContent = fireModeNotice || (fireModeAvailable
+    ? (fireModeEnabled ? "화재 모델 실행 중" : "화재 모델 일시 중지")
+    : "MQTT 연결 끊김 · 제어 불가");
+}
+
+async function requestFireMode(enabled) {
+  if (!fireModeAvailable || fireModePending || enabled === fireModeEnabled) return;
+  fireModePending = true;
+  updateFireMode(fireModeEnabled, fireModeAvailable);
+  try {
+    const response = await fetch("/fire-mode", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({enabled}),
+    });
+    if (!response.ok) throw new Error("화재 모드 변경 실패");
+    const state = await response.json();
+    fireModeNotice = "";
+    updateFireMode(state.enabled, fireModeAvailable);
+  } catch {
+    fireModeNotice = "제어 실패 · MQTT 연결을 확인하세요";
+  } finally {
+    fireModePending = false;
+    updateFireMode(fireModeEnabled, fireModeAvailable);
+  }
 }
 
 function updatePanel(name, state, mqttConnected) {
@@ -311,6 +357,7 @@ function updatePanel(name, state, mqttConnected) {
 
 function render(data) {
   const mqtt = Boolean(data?.mqtt_connected);
+  updateFireMode(data?.fire_mode_enabled, mqtt);
   showState(document.querySelector("#server"), data ? "D3-G 연결됨" : "D3-G 연결 끊김", data ? "live" : "warning");
   showState(document.querySelector("#broker"), mqtt ? "MQTT 연결됨" : (data ? "MQTT 연결 끊김" : "MQTT 확인 불가"),
     mqtt ? "live" : "warning");

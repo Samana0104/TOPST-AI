@@ -13,6 +13,8 @@ RECONNECT_MIN_S = 1
 RECONNECT_MAX_S = 10
 RATE_WINDOW_S = 5.0
 STALE_S = 2.0
+FIRE_MODE_TOPIC = "topst/ai-g-fire/control"
+FIRE_MODE_QOS = 1
 # 카메라는 아무 토픽으로나 보낼 수 있어서 전체를 구독하고, 결과 토픽이 아닌 JPEG 를 영상으로 받는다
 FRAME_FILTER = "#"
 JPEG_MAGIC = b"\xff\xd8"
@@ -75,8 +77,11 @@ def valid_result(result: dict) -> bool:
 
 
 class MqttReceiver:
-    def __init__(self, host: str, port: int, cameras: dict[str, CameraConfig], result_topic: str) -> None:
+    def __init__(self, host: str, port: int, cameras: dict[str, CameraConfig], result_topic: str,
+                 fire_mode_topic: str = FIRE_MODE_TOPIC) -> None:
         self.host, self.port = host, port
+        self._fire_mode_topic = fire_mode_topic
+        self._fire_mode_enabled = True
         self.cameras = dict(cameras)          # 자동 추가 카메라가 붙으므로 복사본
         self._dynamic: set[str] = set()
         self._rejected: set[str] = set()
@@ -115,6 +120,25 @@ class MqttReceiver:
                     properties: Any) -> None:
         if not reason_code.is_failure:
             client.subscribe(self._subscriptions)
+            with self._lock:
+                payload = b"on" if self._fire_mode_enabled else b"off"
+                info = client.publish(self._fire_mode_topic, payload, qos=FIRE_MODE_QOS, retain=True)
+            if info.rc != mqtt.MQTT_ERR_SUCCESS:
+                print(f"[mqtt] 화재 모드 상태 전송 실패: {mqtt.error_string(info.rc)}")
+
+    def set_fire_mode(self, enabled: bool) -> bool:
+        payload = b"on" if enabled else b"off"
+        with self._lock:
+            if not self._client.is_connected():
+                return False
+            info = self._client.publish(
+                self._fire_mode_topic, payload, qos=FIRE_MODE_QOS, retain=True,
+            )
+            if info.rc != mqtt.MQTT_ERR_SUCCESS:
+                print(f"[mqtt] 화재 모드 전송 실패: {mqtt.error_string(info.rc)}")
+                return False
+            self._fire_mode_enabled = enabled
+            return True
 
     def _on_frame(self, client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
         # 전체를 구독하므로 영상이 아닌 메시지도 온다
@@ -249,4 +273,8 @@ class MqttReceiver:
                     "labels": self.cameras[name].labels,
                     "alert_labels": sorted(self.cameras[name].alert_labels),
                 }
-            return {"mqtt_connected": self._client.is_connected(), "cameras": cameras}
+            return {
+                "mqtt_connected": self._client.is_connected(),
+                "fire_mode_enabled": self._fire_mode_enabled,
+                "cameras": cameras,
+            }
