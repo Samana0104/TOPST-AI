@@ -10,16 +10,54 @@ if [ $# -eq 0 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
   ./run.sh ai-g <image>                       NPU 로 이미지 추론
   ./run.sh ai-g-cpu <image>                   CPU(onnxruntime) 로 확인
   ./run.sh <board> <image> --dump             outputs/ 에 텐서 덤프
-  ./run.sh mqtt [board]                       상주: D3-G 카메라 프레임 추론 -> topst/<board>/result
+  ./run.sh mqtt [board] [frame-topic]          상주: 선택한 모델로 카메라 프레임 추론
   BROKER=10.10.16.136 ./run.sh mqtt           브로커 주소 바꾸기
-  FRAME_TOPIC=topst/camera2/frame ./run.sh mqtt ai-g-fire
-                                              Camera 2 영상으로 화재 추론
+  ./run.sh mqtt ai-g-fire topst/camera2/frame  Camera 2 + ai-g-fire 모델
 board: boards/*.json 의 이름 (ai-g, ai-g-cpu, ai-g-fire)
 EOF
     exit 0
 fi
 if [ "$1" = "mqtt" ]; then
-    exec "$ROOT/bin/topst" --root "$ROOT" --board "${2:-ai-g}" --mqtt "${BROKER:-10.10.16.136}"
+    BOARD=${2:-}
+    if [ -z "$BOARD" ] && [ -t 0 ]; then
+        echo "실행할 모델 설정을 선택하세요:"
+        INDEX=0
+        for CONFIG in "$ROOT"/boards/*.json; do
+            [ -f "$CONFIG" ] || continue
+            INDEX=$((INDEX + 1))
+            NAME=${CONFIG##*/}
+            NAME=${NAME%.json}
+            printf "  %s. %s\n" "$INDEX" "$NAME"
+        done
+        printf "선택: "
+        read -r CHOICE
+        case "$CHOICE" in
+            ''|*[!0-9]*)
+                echo "잘못된 선택입니다." >&2
+                exit 2
+                ;;
+        esac
+        INDEX=0
+        for CONFIG in "$ROOT"/boards/*.json; do
+            [ -f "$CONFIG" ] || continue
+            INDEX=$((INDEX + 1))
+            if [ "$INDEX" -eq "$CHOICE" ]; then
+                BOARD=${CONFIG##*/}
+                BOARD=${BOARD%.json}
+                break
+            fi
+        done
+        if [ -z "$BOARD" ]; then
+            echo "잘못된 선택입니다." >&2
+            exit 2
+        fi
+    fi
+    BOARD=${BOARD:-ai-g}
+    if [ -n "${3:-}" ]; then
+        FRAME_TOPIC=$3
+        export FRAME_TOPIC
+    fi
+    exec "$ROOT/bin/topst" --root "$ROOT" --board "$BOARD" --mqtt "${BROKER:-10.10.16.136}"
 fi
 BOARD=${1:-ai-g}
 IMAGE=${2:-$ROOT/samples/test.jpg}

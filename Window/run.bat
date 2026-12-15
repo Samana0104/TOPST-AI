@@ -7,7 +7,7 @@ rem   run.bat export [--weights runs\exp\weights\best.pt]   (default: latest bes
 rem                                                   saves as export\model_1.onnx, model_2.onnx ...
 rem   run.bat convert [--calib datasets\mydata\images\train]   latest export\model_N.onnx -> export\npu_N (AI-G NPU model)
 rem                                                   first run downloads the NPU toolkit + Python 3.8 (~1 GB)
-rem   run.bat deploy                                  run.sh + boards + latest model + binary -> AI-G (scp; AI-G has no git)
+rem   run.bat deploy [model-name]                     run.sh + boards + latest model + binary -> AI-G
 rem                                                   old AI-G models\ is kept as models.prev\<n>\ (never deleted)
 rem   run.bat deploy-model                            latest model_N.onnx + npu_N only -> AI-G (no build, no code)
 rem   set DRYRUN=1   -> deploy / deploy-model print ssh/scp commands only
@@ -66,7 +66,7 @@ if /i "%CMD%"=="setup"   call :setup   & goto :end
 if /i "%CMD%"=="train"   call :train   & goto :end
 if /i "%CMD%"=="export"  call :export  & goto :end
 if /i "%CMD%"=="convert" call :convert & goto :end
-if /i "%CMD%"=="deploy"  call :deploy  & goto :end
+if /i "%CMD%"=="deploy"  call :deploy & goto :end
 if /i "%CMD%"=="deploy-model" call :deploy_model & goto :end
 call :usage
 exit /b 2
@@ -81,7 +81,7 @@ echo   1. setup        venv + libraries + SSH key
 echo   2. train
 echo   3. export       latest best.pt -^> export\model_N.onnx
 echo   4. convert      latest model_N.onnx -^> export\npu_N  ^(AI-G NPU^)
-echo   5. deploy       binary + latest model + run.sh -^> AI-G
+echo   5. deploy       binary + selected NPU model + run.sh -^> AI-G
 echo   6. deploy-model latest model only -^> AI-G ^(no build^)
 echo   0. exit
 echo =======================================
@@ -101,7 +101,7 @@ if "%SEL%"=="1" (call :setup & goto :menu_done)
 if "%SEL%"=="2" (call :menu_train & goto :menu_done)
 if "%SEL%"=="3" (call :menu_export & goto :menu_done)
 if "%SEL%"=="4" (call :convert & goto :menu_done)
-if "%SEL%"=="5" (call :deploy & goto :menu_done)
+if "%SEL%"=="5" (call :menu_deploy & goto :menu_done)
 if "%SEL%"=="6" (call :deploy_model & goto :menu_done)
 echo invalid: %SEL%
 goto :menu
@@ -135,6 +135,14 @@ if defined PT (
     set "ARGS="
 )
 call :export
+exit /b %errorlevel%
+
+:menu_deploy
+set "DEPLOY_NAME="
+set /p "DEPLOY_NAME=AI-G NPU model folder [npu] (e.g. npu-fire): "
+if not defined DEPLOY_NAME set "DEPLOY_NAME=npu"
+call :validate_deploy_name || exit /b 1
+call :deploy
 exit /b %errorlevel%
 
 rem ================= setup =================
@@ -295,7 +303,6 @@ exit /b 1
 rem ================= auto-numbering helpers =================
 rem :next_file_path <dir> <prefix> <ext> <outVar>
 :next_file_path
-setlocal
 set "_DIR=%~1"
 set "_PRE=%~2"
 set "_EXT=%~3"
@@ -308,12 +315,11 @@ if exist "!_CAND!" (
     set /a "_N+=1"
     goto :next_file_loop
 )
-endlocal & set "%_VAR%=%_CAND%"
+set "%_VAR%=%_CAND%"
 exit /b 0
 
 rem :next_dir_path <dir> <prefix> <outVar>
 :next_dir_path
-setlocal
 set "_DIR=%~1"
 set "_PRE=%~2"
 set "_VAR=%~3"
@@ -325,12 +331,11 @@ if exist "!_CAND!" (
     set /a "_N+=1"
     goto :next_dir_loop
 )
-endlocal & set "%_VAR%=%_CAND%"
+set "%_VAR%=%_CAND%"
 exit /b 0
 
 rem :latest_file_path <dir> <prefix> <ext> <fallback> <outVar>
 :latest_file_path
-setlocal
 set "_DIR=%~1"
 set "_PRE=%~2"
 set "_EXT=%~3"
@@ -349,12 +354,11 @@ if !_PREV! geq 1 (
 ) else (
     set "_RES=!_FB!"
 )
-endlocal & set "%_VAR%=%_RES%"
+set "%_VAR%=%_RES%"
 exit /b 0
 
 rem :latest_npu_dir <dir> <prefix> <fallback> <outVar>
 :latest_npu_dir
-setlocal
 set "_DIR=%~1"
 set "_PRE=%~2"
 set "_FB=%~3"
@@ -372,16 +376,21 @@ if !_PREV! geq 1 (
 ) else (
     set "_RES=!_FB!"
 )
-endlocal & set "%_VAR%=%_RES%"
+set "%_VAR%=%_RES%"
 exit /b 0
 
 rem ================= deploy =================
 :deploy
 rem "deploy" and "deploy ai-g" both go to AI-G
-if defined ARG1 if /i not "%ARG1%"=="ai-g" (
-    call :usage
-    exit /b 2
+if defined ARG1 (
+    if /i "%ARG1%"=="ai-g" (
+        if not defined DEPLOY_NAME set "DEPLOY_NAME=npu"
+    ) else (
+        set "DEPLOY_NAME=%ARG1%"
+    )
 )
+if not defined DEPLOY_NAME set "DEPLOY_NAME=npu"
+call :validate_deploy_name || exit /b 1
 call :latest_file_path "%EXPORT_DIR%" "model_" ".onnx" "%DEFAULT_ONNX%" DEPLOY_ONNX
 call :latest_npu_dir "%EXPORT_DIR%" "npu_" "%DEFAULT_NPU%" DEPLOY_NPU
 call :aig_build || goto :deploy_fail
@@ -397,6 +406,15 @@ exit /b 0
 if exist "%PKG%" del "%PKG%"
 echo [FAIL] deploy failed
 exit /b 1
+
+rem ---- :validate_deploy_name  원격 모델 폴더 이름을 안전한 단일 경로로 제한 ----
+:validate_deploy_name
+powershell.exe -NoProfile -Command "if ($env:DEPLOY_NAME -notmatch '^[A-Za-z0-9_-]+$') { exit 1 }" >nul 2>&1
+if errorlevel 1 (
+    echo [FAIL] model folder name must contain only letters, numbers, _ or -
+    exit /b 1
+)
+exit /b 0
 
 rem ---- :deploy_model  models only (no D3-G build, no run.sh/boards/bin) ----
 :deploy_model
@@ -431,9 +449,10 @@ echo   bin   -^> ~/%REMOTE_ROOT%/TOPST/bin  ^(run: ./run.sh^)
 call :send_models %1
 exit /b %errorlevel%
 
-rem ---- :send_models <host>  latest export\model_N.onnx + export\npu_N -> AI-G models\ ----
+rem ---- :send_models <host>  최신 ONNX + NPU 모델 -> AI-G models\<DEPLOY_NAME>\ ----
 :send_models
 set "OLD=%REMOTE_ROOT%/TOPST"
+set "MODEL_DIR=%OLD%/models/%DEPLOY_NAME%"
 rem back up old models\ into numbered models.prev\<n>\ so backups never overwrite each other
 %RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "if [ -d %OLD%/models ]; then mkdir -p %OLD%/models.prev && IDX=1 && while [ -e %OLD%/models.prev/$IDX ]; do IDX=$((IDX+1)); done && cp -a %OLD%/models %OLD%/models.prev/$IDX; fi && mkdir -p %OLD%/models" || exit /b 1
 echo   old models -^> ~/%OLD%/models.prev/^<n^>
@@ -444,9 +463,9 @@ if exist "!DEPLOY_ONNX!" (
     echo [WARN] !DEPLOY_ONNX! not found - model not sent ^(run export first^)
 )
 if exist "!DEPLOY_NPU!\net.so" (
-    %RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/models/npu" || exit /b 1
-    %RUN% scp %SSH_OPTS% -r "!DEPLOY_NPU!" %BOARD_USER%@%1:%OLD%/models/npu || exit /b 1
-    echo   model -^> ~/%OLD%/models/npu ^(from !DEPLOY_NPU!^)
+    %RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %MODEL_DIR%" || exit /b 1
+    %RUN% scp %SSH_OPTS% -r "!DEPLOY_NPU!" %BOARD_USER%@%1:%MODEL_DIR% || exit /b 1
+    echo   model -^> ~/%MODEL_DIR% ^(from !DEPLOY_NPU!^)
 ) else (
     echo [WARN] !DEPLOY_NPU!\net.so not found - NPU model not sent ^(run convert first^)
 )
@@ -477,6 +496,6 @@ echo        run.bat setup
 echo        run.bat train  --data datasets\mydata\data.yaml [options]
 echo        run.bat export [--weights runs\exp\weights\best.pt]
 echo        run.bat convert [--calib datasets\mydata\images\train]
-echo        run.bat deploy                    ^(AI-G^)
+echo        run.bat deploy [model-folder]    ^(AI-G, default: npu; source: latest npu_N^)
 echo        run.bat deploy-model              ^(AI-G, models only^)
 exit /b 0
