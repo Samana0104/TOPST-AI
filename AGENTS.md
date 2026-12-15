@@ -6,7 +6,7 @@
   ```
   Raspberry Pi (USB 웹캠) ──topst/camera/frame──▶ D3-G 브로커(mosquitto) ──▶ AI-G (NPU 추론, ./run.sh mqtt)
                                                      │  ◀──topst/ai-g/result──┘
-                                                     └──▶ D3-G 서버: 웹으로 영상·검출 박스 제공, 결과 DB 저장
+                                                     └──▶ D3-G 서버: 웹으로 영상·검출 박스 제공
   ```
 - 모든 연결은 D3-G 의 mosquitto 브로커(1883)를 거친다. Pi 는 JPEG 프레임을 publish, AI-G 와 D3-G 서버가 각각 subscribe.
   AI-G 는 결과를 JSON 으로 `topst/<board>/result` 에 publish (`width`, `height`, `infer_ms`, `detections[{cls, score, box}]`,
@@ -57,8 +57,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `TOPST/bin/`, `dist-aig/`, `cpp/build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
 | `TOPST/models/`, `outputs/`, `cpp/build/`, `third_party/` | 받은 모델, `--dump` 결과, 빌드 산출물, onnxruntime 등 외부 소스 | 커밋하지 않는다 |
 | `Client/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, 설정 `config.json`, 라즈베리는 `make run`, 윈도우 PC 는 `run.bat` + 미리보기 창) | 자유 |
-| `D3G/` | 서버: MQTT 로 프레임·추론 결과 수신, 웹 제공(`/` 영상+박스, `/stream`, `/frame.jpg`), 결과 저장·조회(`/results`, `/results/latest`). FastAPI + SQLite, `make deps` / `make run` | 자유 |
-| `D3G/data/` | SQLite DB | 커밋하지 않는다 |
+| `D3G/` | 서버: MQTT 로 프레임·추론 결과 수신, 웹 제공(`/` 영상+박스, `/stream`, `/frame.jpg`), 최근 결과 조회(`/results/latest`). FastAPI, `make deps` / `make run` | 자유 |
 
 - C++ 모듈은 폴더 안에 `inc/`(헤더)와 `src/`(구현)를 둔다. (`cpp/pre/inc/TPre.h`, `cpp/pre/src/TPre.cpp`) `main.cpp` 는 `cpp/` 최상위.
   새 모듈은 폴더를 만들고 `cpp/CMakeLists.txt` 의 `TOPST_MODULES` 에 추가한다. 등록된 모듈의 `src/*.cpp` 는 자동 포함된다.
@@ -150,7 +149,7 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 - `TOPST/cpp`: PC 에서는 빌드할 수 없다. push 후 D3-G 에서 `git pull` → `make build` 로 확인한다. 새 경고를 남기지 않는다.
 - 전처리·백엔드를 바꾸면 D3-G 에서 `make run-cpp` 결과가 바뀌지 않았는지 확인한다.
 - `Window/run.bat`: 보드 전송은 `set DRYRUN=1` 로 먼저 명령만 확인한다. 이 PC 는 현재 폴더 실행이 막혀 있어 `.\run.bat` 이나 전체 경로로 실행한다.
-- `D3G/`: 서버 API 는 `TestClient` 나 `curl` 로 `/health`, `/frame.jpg`, `/results`(정상·잘못된 본문), `/results/latest` 를 확인한다.
+- `D3G/`: 서버 API 는 `TestClient` 나 `curl` 로 `/health`, `/frame.jpg`, `/results/latest` 를 확인한다.
   브로커 없이도 서버는 떠야 한다 (`/health` 의 `mqtt_connected` 로 연결 상태 확인).
 - `Client/`: 웹캠이 없으면 `--camera <영상 파일>` 로 흐름을 확인한다. MQTT 전체 경로는 D3-G 브로커로 확인한다.
 - AI-G NPU, 실제 학습(GPU), 하드웨어 연동처럼 직접 확인할 수 없는 동작은 보고에 명시한다.

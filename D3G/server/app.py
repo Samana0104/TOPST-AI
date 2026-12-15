@@ -5,18 +5,13 @@
 """
 import asyncio
 import os
-import threading
-import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
-from pydantic import BaseModel
 
-from . import db
 from .mqtt_receiver import CameraConfig, MqttReceiver
 
 MQTT_HOST = os.environ.get("MQTT_HOST", "127.0.0.1")   # 브로커(mosquitto)는 D3-G 에서 돈다
@@ -41,33 +36,12 @@ CAMERAS = {
     ),
 }
 STREAM_POLL_S = 0.02
-# shortcut: 결과는 초당 수 회 오므로 DB 에는 검출이 있는 결과만 보드마다 이 간격으로 저장한다.
-#           전부 남겨야 하거나 이벤트(새 물체 등장) 기준 저장이 필요하면 바꾼다
-RESULT_SAVE_INTERVAL_S = 1.0
 
-_save_lock = threading.Lock()
-_last_saved: dict[str, float] = {}
-
-
-def save_result(result: dict) -> None:
-    """MQTT 스레드에서 불린다. 검출이 있는 결과만, 보드마다 RESULT_SAVE_INTERVAL_S 에 한 번 저장."""
-    if not result.get("detections"):
-        return
-    board = str(result.get("board", "unknown"))
-    now = time.monotonic()
-    with _save_lock:
-        if now - _last_saved.get(board, float("-inf")) < RESULT_SAVE_INTERVAL_S:
-            return
-        _last_saved[board] = now
-    db.add_result(board, result)
-
-
-receiver = MqttReceiver(MQTT_HOST, MQTT_PORT, CAMERAS, RESULT_TOPIC, on_result=save_result)
+receiver = MqttReceiver(MQTT_HOST, MQTT_PORT, CAMERAS, RESULT_TOPIC)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    db.init_db()
     receiver.start()
     yield
     receiver.stop()
@@ -128,23 +102,8 @@ def stream(camera: str = DEFAULT_CAMERA) -> StreamingResponse:
 
 @app.get("/results/latest")
 def latest_result() -> dict:
-    """MQTT 로 받은 가장 최근 추론 결과 (DB 저장 여부와 무관). age_s = 받은 지 몇 초."""
+    """MQTT 로 받은 가장 최근 추론 결과. age_s = 받은 지 몇 초."""
     result, age = receiver.latest_result()
     if result is None:
         raise HTTPException(404, "아직 받은 추론 결과가 없음 (AI-G: ./run.sh mqtt)")
     return {**result, "age_s": round(age, 2)}
-
-
-class ResultIn(BaseModel):
-    board: str          # "ai-g"
-    data: dict          # 추론 결과 (MQTT 결과와 같은 형식: width, height, infer_ms, detections)
-
-
-@app.post("/results")
-def post_result(result: ResultIn) -> dict:
-    return {"id": db.add_result(result.board, result.data)}
-
-
-@app.get("/results")
-def get_results(board: Optional[str] = None, limit: int = db.DEFAULT_LIMIT) -> list[dict]:
-    return db.list_results(board, limit)

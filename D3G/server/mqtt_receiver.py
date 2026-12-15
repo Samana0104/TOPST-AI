@@ -3,7 +3,6 @@ import json
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -76,11 +75,9 @@ def valid_result(result: dict) -> bool:
 
 
 class MqttReceiver:
-    def __init__(self, host: str, port: int, cameras: dict[str, CameraConfig], result_topic: str,
-                 on_result: Callable[[dict], None] | None = None) -> None:
+    def __init__(self, host: str, port: int, cameras: dict[str, CameraConfig], result_topic: str) -> None:
         self.host, self.port = host, port
         self.cameras = dict(cameras)          # 자동 추가 카메라가 붙으므로 복사본
-        self._on_result = on_result
         self._dynamic: set[str] = set()
         self._rejected: set[str] = set()
         self._lock = threading.Lock()
@@ -183,8 +180,6 @@ class MqttReceiver:
             self._results += 1
             if camera is not None and valid_result(result):
                 self._record_camera_result(camera, result, now)
-        if self._on_result is not None:
-            self._on_result(result)
 
     def _record_camera_result(self, camera: str, result: dict, now: float) -> None:
         state = self._states[camera]
