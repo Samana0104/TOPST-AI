@@ -1,23 +1,23 @@
 // AI-G: NPU 추론 (Telechips libtcndnpu)
 // 모델은 NPU 변환 결과 폴더: net.so, npu_cmd.bin, quantized_network.bin
-// 입력: RGB HWC uint8 (board json 을 NHWC, scale 1 로 두면 pre 결과가 0~255 정수 float 이다)
+// 입력: PrepareImage 결과 RGB HWC uint8 를 그대로 NPU 버퍼에 복사한다
 // 출력: net.so 안의 후처리(NMS 포함) 결과. TTensor {N, 6} = x_min, y_min, x_max, y_max, score, class
 //       class 는 학습 데이터(data.yaml)와 같은 0 부터 번호로 바꿔 둔다
 //       좌표는 네트워크 입력(letterbox 된 이미지) 픽셀 기준
+#include "TNpu.h"
+
+#include <opencv2/core.hpp>
+#include <stdexcept>
+
+#ifdef TOPST_WITH_NPU
 #include <algorithm>
 #include <array>
-#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <iterator>
-#include <memory>
-#include <opencv2/core.hpp>
-#include <stdexcept>
 #include <string>
 
-#include "TBackend.h"
-
-#ifdef TOPST_WITH_NPU
 // C 헤더라 extern "C" 로 감싸고, 네임스페이스 밖(전역)에 둔다
 extern "C"
 {
@@ -59,10 +59,11 @@ struct TBufCloser
     }
 };
 
-class TNpuBackend final : public TBackend
+} // namespace
+
+struct TNpu::TImpl
 {
-public:
-    explicit TNpuBackend(const TConfig& cfg)
+    explicit TImpl(const TConfig& cfg)
     {
         npu.reset(npu_open(NPU_CLUSTER));
         if (!npu)
@@ -95,7 +96,7 @@ public:
         {
             throw std::runtime_error("detector 후처리 모델만 지원");
         }
-        // NPU 는 0~255 그대로 받는다. 정규화가 있으면 RunImage 가 건너뛰는 변환과 결과가 달라진다
+        // NPU 는 0~255 uint8 을 그대로 받는다. 정규화 값이 있으면 학습 때 전처리와 달라진다
         const bool identity = cfg.scale == 1.f && cfg.mean == std::array<float, 3>{0.f, 0.f, 0.f} &&
                               cfg.std == std::array<float, 3>{1.f, 1.f, 1.f};
         if (cfg.layout != "NHWC" || !identity)
@@ -111,24 +112,7 @@ public:
         }
     }
 
-    std::vector<TTensor> Run(const TTensor& input) override
-    {
-        const std::vector<int64_t> expected{1, height, width, CHANNELS};
-        if (input.shape != expected)
-        {
-            throw std::runtime_error("NPU 입력은 NHWC {1, H, W, 3} 이어야 함 (board json layout)");
-        }
-
-        uint8_t* dst = reinterpret_cast<uint8_t*>(buffer_get_addr(inBuf.get()));
-        for (size_t i = 0; i < input.data.size(); ++i)
-        {
-            const float v = std::clamp(input.data[i], 0.0f, 255.0f);
-            dst[i] = static_cast<uint8_t>(std::lround(v));
-        }
-        return Infer();
-    }
-
-    std::vector<TTensor> RunImage(const cv::Mat& image, const TConfig& /*cfg*/) override
+    TTensor Run(const cv::Mat& image)
     {
         if (image.cols != width || image.rows != height || image.type() != CV_8UC3)
         {
@@ -140,13 +124,7 @@ public:
         {
             std::memcpy(dst + y * rowBytes, image.ptr<uint8_t>(y), rowBytes);
         }
-        return Infer();
-    }
 
-private:
-    // 입력 버퍼가 채워진 상태에서 추론 + net.so 후처리
-    std::vector<TTensor> Infer()
-    {
         npu_err_bits_t status{};
         npu_perf_t perf{};
         if (network_run(net.get(), inBuf.get(), outBuf.get(), &status, NPU_RUN_SYNC, &perf, RUN_TIMEOUT_MS) < 0)
@@ -167,7 +145,7 @@ private:
             const enlight_obj_t& o = objs.obj[i];
             det.data.insert(det.data.end(), {o.x_min, o.y_min, o.x_max, o.y_max, o.score, static_cast<float>(o.cls - NPU_CLASS_BASE)});
         }
-        return {det};
+        return det;
     }
 
     // 선언 순서 = 생성 순서, 소멸은 역순 (버퍼 -> 네트워크 -> 장치)
@@ -179,11 +157,15 @@ private:
     int height = 0;
     enlight_objs_t objs{};
 };
-} // namespace
 
-std::unique_ptr<TBackend> MakeNpuBackend(const TConfig& cfg)
+TNpu::TNpu(const TConfig& cfg) : impl(std::make_unique<TImpl>(cfg))
 {
-    return std::make_unique<TNpuBackend>(cfg);
+}
+
+TTensor TNpu::Run(const cv::Mat& image)
+{
+    TTensor det = impl->Run(image);
+    return det;
 }
 } // namespace KTopst
 
@@ -192,10 +174,25 @@ std::unique_ptr<TBackend> MakeNpuBackend(const TConfig& cfg)
 namespace KTopst
 {
 // AI-G 용 빌드(make build-aig) 가 아니면 NPU 가 없다
-std::unique_ptr<TBackend> MakeNpuBackend(const TConfig& /*cfg*/)
+struct TNpu::TImpl
+{
+};
+
+TNpu::TNpu(const TConfig& /*cfg*/)
 {
     throw std::runtime_error("NPU 미포함 빌드: AI-G 용은 make build-aig");
+}
+
+TTensor TNpu::Run(const cv::Mat& /*image*/)
+{
+    return TTensor{};
 }
 } // namespace KTopst
 
 #endif
+
+namespace KTopst
+{
+// TImpl 이 완전한 타입인 곳에서 정의해야 unique_ptr 가 지울 수 있다
+TNpu::~TNpu() = default;
+} // namespace KTopst

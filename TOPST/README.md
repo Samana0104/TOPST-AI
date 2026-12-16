@@ -9,7 +9,7 @@
 *.json     보드별 설정 (파일 이름 = --board 이름)
 config.json  MQTT 브로커·구독·결과·모드 토픽
 models/    Window에서 scp로 받은 모델 (git 제외)
-main.cpp, CMakeLists.txt, backend/ common/ config/ mqtt/ process/   추론 프로그램 (C++)
+main.cpp, CMakeLists.txt, common/ config/ mqtt/ npu/ process/   추론 프로그램 (C++)
 run.sh     AI-G 실행 (./run.sh <board>, -h 는 사용법)
 ```
 

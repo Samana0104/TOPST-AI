@@ -55,7 +55,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `Window/train.py`, `Window/export.py`, `Window/convert.py` | YOLO 학습, `best.pt` → `export/model.onnx` → `export/npu/` | 자유 |
 | `Window/datasets/`, `runs/`, `export/`, `.venv/`, `toolkit/` | 데이터셋, 학습 결과, 보드로 보낼 모델, 가상환경, NPU 툴킷 | 커밋하지 않는다 |
 | `TOPST/*.json` | 보드별 설정 (전처리 값, 모델 경로, 백엔드, 라벨). 파일 이름이 `--board` 이름. `config.json` 만 MQTT 설정 | 자유 |
-| `TOPST/` C++ | AI-G MQTT 상주 추론 (`topst --board <name> [--root <dir>]` 만 받는다. `main.cpp`, `CMakeLists.txt`, 모듈마다 `inc/` + `src/`: `backend/ common/ config/ mqtt/ process/`) | 자유 |
+| `TOPST/` C++ | AI-G MQTT 상주 추론 (`topst --board <name> [--root <dir>]` 만 받는다. `main.cpp`, `CMakeLists.txt`, 모듈마다 `inc/` + `src/`: `common/ config/ mqtt/ npu/ process/`) | 자유 |
 | `TOPST/Makefile` | D3-G 용: `deps` / `build`(빌드 확인용, MQTT·NPU 없음) / `build-aig`(AI-G 용 빌드) | 자유 |
 | `TOPST/run.sh` | AI-G 용 실행 (`./run.sh <board>`, 인자 없으면 설정 선택, `-h` 는 사용법). 구독 토픽은 `config.json`. 두 모델을 각 프로세스로 실행한다 | 자유 |
 | `TOPST/bin/`, `dist-aig/`, `build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
@@ -101,13 +101,13 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 | 대상 | 규칙 | 예시 |
 | --- | --- | --- |
 | 네임스페이스 | `KTopst` 하나로 통합 (`main()` 만 밖) | `namespace KTopst { ... }` |
-| 클래스·구조체 | `T` + PascalCase | `TConfig`, `TTensor`, `TNpuBackend` |
+| 클래스·구조체 | `T` + PascalCase | `TConfig`, `TTensor`, `TNpu` |
 | 함수·멤버 함수 | PascalCase | `LoadConfig()`, `Preprocess()`, `Run()` |
 | 변수·매개변수·멤버 변수 | camelCase (접미사 없음) | `inputWidth`, `padValue`, `session` |
 | 상수 | 대문자 + SNAKE_CASE | `DEFAULT_THREADS` |
-| 파일 | `T` + PascalCase, 클래스명과 맞춤 (클래스가 없으면 모듈 이름) | `TNpuBackend.cpp`, `TProcess.h` / `TProcess.cpp` |
+| 파일 | `T` + PascalCase, 클래스명과 맞춤 (클래스가 없으면 모듈 이름) | `TNpu.cpp`, `TProcess.h` / `TProcess.cpp` |
 
-- 구현 전용 클래스·함수는 `.cpp` 안의 `KTopst` 속 익명 네임스페이스에 둔다. (`TNpuBackend.cpp` 의 `TNpuBackend`)
+- 구현 전용 클래스·함수는 `.cpp` 안의 `KTopst` 속 익명 네임스페이스에 둔다. (`TNpu.cpp` 의 `TNpuCloser`)
 - 외부 C 헤더(`npu_api.h`)는 `extern "C"` 로 감싸 네임스페이스 밖에서 include 한다.
 - json 키는 snake_case 그대로다. (`input_width` ↔ C++ `inputWidth`)
 
@@ -151,7 +151,7 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 
 ## 검증 및 보고
 - `TOPST/` C++: PC 에서는 빌드할 수 없다. push 후 D3-G 에서 `git pull` → `make build` 로 확인한다. 새 경고를 남기지 않는다.
-- 전처리·백엔드를 바꾸면 `make build-aig` 후 AI-G 에서 `./run.sh <board>` 로 D3-G 웹의 박스가 그대로인지 확인한다.
+- 전처리·NPU 코드를 바꾸면 `make build-aig` 후 AI-G 에서 `./run.sh <board>` 로 D3-G 웹의 박스가 그대로인지 확인한다.
 - `Window/run.bat`: 보드 전송은 `set DRYRUN=1` 로 먼저 명령만 확인한다. 이 PC 는 현재 폴더 실행이 막혀 있어 `.\run.bat` 이나 전체 경로로 실행한다.
 - `D3G/`: 서버 API 는 `TestClient` 나 `curl` 로 `/health`, `/frame.jpg`, `/results/latest` 를 확인한다.
   브로커 없이도 서버는 떠야 한다 (`/health` 의 `mqtt_connected` 로 연결 상태 확인).

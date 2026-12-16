@@ -29,7 +29,7 @@ if(AIG_LIB_DIR)
 endif()
 
 # 모듈 폴더마다 inc/(헤더) + src/(구현)
-set(TOPST_MODULES common config process backend mqtt)
+set(TOPST_MODULES common config process npu mqtt)
 
 set(TOPST_SOURCES main.cpp)
 set(TOPST_INCLUDES)

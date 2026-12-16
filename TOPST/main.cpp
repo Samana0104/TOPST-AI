@@ -8,16 +8,14 @@
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
-#include <memory>
 #include <nlohmann/json.hpp>
 #include <opencv2/imgcodecs.hpp>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
-#include "TBackend.h"
 #include "TConfig.h"
 #include "TMqttClient.h"
+#include "TNpu.h"
 #include "TProcess.h"
 
 namespace
@@ -26,7 +24,7 @@ constexpr int EXIT_USAGE = 2;
 const std::string BOARD_PLACEHOLDER = "{board}"; // config.json 의 result_topic 안에서 보드 이름으로 바뀐다
 constexpr std::chrono::milliseconds FRAME_WAIT{500}; // 종료 신호를 이 간격으로 확인
 constexpr std::chrono::seconds REPORT_INTERVAL{5};
-constexpr int DETECTION_FIELDS = 6; // x1, y1, x2, y2, score, class (TNpuBackend 출력)
+constexpr int DETECTION_FIELDS = 6; // x1, y1, x2, y2, score, class (TNpu 출력)
 
 std::atomic<bool> stopRequested{false};
 
@@ -101,7 +99,7 @@ void ServeMqtt()
     std::signal(SIGINT, OnStopSignal);
     std::signal(SIGTERM, OnStopSignal);
 
-    const std::unique_ptr<KTopst::TBackend> backend = KTopst::CreateBackend(cfg);
+    KTopst::TNpu npu(cfg);
     KTopst::TMqttClient mqtt("topst-" + cfg.board);
     std::string resultTopic = mqttCfg.resultTopic;
     const size_t placeholder = resultTopic.find(BOARD_PLACEHOLDER);
@@ -130,13 +128,9 @@ void ServeMqtt()
             }
             const cv::Mat input = KTopst::PrepareImage(img, cfg);
             const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
-            const std::vector<KTopst::TTensor> outputs = backend->RunImage(input, cfg);
+            const KTopst::TTensor detections = npu.Run(input);
             const double ms = ElapsedMs(t0);
-            if (outputs.size() != 1 || outputs[0].shape.size() != 2 || outputs[0].shape[1] != DETECTION_FIELDS)
-            {
-                throw std::runtime_error("MQTT 모드는 detection 결과 {N, 6} 를 내는 백엔드(npu)만 지원");
-            }
-            mqtt.Publish(resultTopic, ResultJson(sourceTopic, img, outputs[0], ms));
+            mqtt.Publish(resultTopic, ResultJson(sourceTopic, img, detections, ms));
             ++frames;
             inferTotalMs += ms;
         }

@@ -1,17 +1,10 @@
 #include "TProcess.h"
 
 #include <algorithm>
-#include <cstddef>
 #include <opencv2/imgproc.hpp>
-#include <stdexcept>
 
 namespace KTopst
 {
-namespace
-{
-constexpr int CHANNELS = 3;
-} // namespace
-
 TLetterbox ComputeLetterbox(const int cols, const int rows, const TConfig& cfg)
 {
     const int width = cfg.inputWidth;
@@ -60,33 +53,5 @@ cv::Mat PrepareImage(const cv::Mat& bgr, const TConfig& cfg)
         cv::cvtColor(img, img, cv::COLOR_BGR2RGB);
     }
     return img;
-}
-
-TTensor ToTensor(const cv::Mat& img, const TConfig& cfg)
-{
-    const int width = cfg.inputWidth;
-    const int height = cfg.inputHeight;
-    const bool nchw = cfg.layout == "NCHW";
-    const size_t plane = static_cast<size_t>(width) * height;
-    TTensor t;
-    t.data.resize(plane * CHANNELS);
-    t.shape = nchw ? std::vector<int64_t>{1, CHANNELS, height, width}
-                   : std::vector<int64_t>{1, height, width, CHANNELS};
-
-    for (int y = 0; y < height; ++y)
-    {
-        const cv::Vec3b* row = img.ptr<cv::Vec3b>(y);
-        for (int x = 0; x < width; ++x)
-        {
-            const size_t pixel = static_cast<size_t>(y) * width + x;
-            for (int c = 0; c < CHANNELS; ++c)
-            {
-                const float v = (static_cast<float>(row[x][c]) * cfg.scale - cfg.mean[c]) / cfg.std[c];
-                const size_t idx = nchw ? c * plane + pixel : pixel * CHANNELS + c;
-                t.data[idx] = v;
-            }
-        }
-    }
-    return t;
 }
 } // namespace KTopst
