@@ -11,6 +11,7 @@
 #include <opencv2/core.hpp>
 #include <opencv2/imgcodecs.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <iostream>
 #include <sstream>
@@ -32,6 +33,9 @@ const std::string BOARD_PLACEHOLDER = "{board}"; // config.json 의 result_topic
 const std::string CLIENT_ID = "topst-infer";
 constexpr std::chrono::milliseconds FRAME_WAIT{500}; // 종료 신호를 이 간격으로 확인
 constexpr std::chrono::seconds REPORT_INTERVAL{5};
+constexpr float HELMET_REGION_BOTTOM = 0.35f;
+constexpr float VEST_REGION_TOP = 0.25f;
+constexpr float VEST_REGION_BOTTOM = 0.85f;
 
 bool ValidMode(const std::string& mode)
 {
@@ -44,10 +48,56 @@ double ElapsedMs(const std::chrono::steady_clock::time_point start)
     return elapsed.count();
 }
 
-// {"board":..,"frame_topic":..,"labels":[..],"alert_labels":[..],"width":..,"height":..,"infer_ms":..,"detections":[...]}
-// det 는 TModel::Run 결과 (박스는 원본 프레임 픽셀 기준)
-std::string ResultJson(const TConfig& cfg, const std::string& frameTopic, const cv::Mat& img, const TTensor& det,
-                       const double inferMs)
+int FindLabelIndex(const TConfig& cfg, const std::string& label)
+{
+    const auto found = std::find(cfg.labels.begin(), cfg.labels.end(), label);
+    return found == cfg.labels.end() ? -1 : static_cast<int>(found - cfg.labels.begin());
+}
+
+bool DetectionCenterInRegion(const float* person, const float* detection, const float top, const float bottom,
+                             const float leftInset, const float rightInset)
+{
+    const float personWidth = person[2] - person[0];
+    const float personHeight = person[3] - person[1];
+    if (personWidth <= 0.f || personHeight <= 0.f)
+    {
+        return false;
+    }
+
+    const float centerX = (detection[0] + detection[2]) * 0.5f;
+    const float centerY = (detection[1] + detection[3]) * 0.5f;
+    return centerX >= person[0] + personWidth * leftInset
+        && centerX <= person[2] - personWidth * rightInset
+        && centerY >= person[1] + personHeight * top
+        && centerY <= person[1] + personHeight * bottom;
+}
+
+bool HasDetectionInRegion(const TTensor& detections, const size_t count, const size_t personIndex,
+                          const int classId, const float top, const float bottom,
+                          const float leftInset, const float rightInset)
+{
+    if (classId < 0)
+    {
+        return false;
+    }
+    const float* person = &detections.data[personIndex * DETECTION_FIELDS];
+    for (size_t i = 0; i < count; ++i)
+    {
+        if (i == personIndex)
+        {
+            continue;
+        }
+        const float* candidate = &detections.data[i * DETECTION_FIELDS];
+        if (static_cast<int>(candidate[5]) == classId
+            && DetectionCenterInRegion(person, candidate, top, bottom, leftInset, rightInset))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+nlohmann::json BuildDetections(const TConfig& cfg, const TTensor& det)
 {
     nlohmann::json detections = nlohmann::json::array();
     const size_t count = det.data.size() / DETECTION_FIELDS;
@@ -56,6 +106,66 @@ std::string ResultJson(const TConfig& cfg, const std::string& frameTopic, const 
         const float* d = &det.data[i * DETECTION_FIELDS];
         detections.push_back({{"cls", static_cast<int>(d[5])}, {"score", d[4]}, {"box", {d[0], d[1], d[2], d[3]}}});
     }
+
+    const int personId = FindLabelIndex(cfg, "person");
+    const int helmetId = FindLabelIndex(cfg, "helmet");
+    const int noHelmetId = FindLabelIndex(cfg, "no-helmet");
+    const int vestId = FindLabelIndex(cfg, "vest");
+    const int noVestId = FindLabelIndex(cfg, "no-vest");
+    if (personId < 0)
+    {
+        return detections;
+    }
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        const float* person = &det.data[i * DETECTION_FIELDS];
+        if (static_cast<int>(person[5]) != personId || person[2] <= person[0] || person[3] <= person[1])
+        {
+            continue;
+        }
+
+        const bool helmetDetected = HasDetectionInRegion(
+            det, count, i, helmetId, 0.f, HELMET_REGION_BOTTOM, 0.25f, 0.25f);
+        const bool helmetViolationDetected = HasDetectionInRegion(
+            det, count, i, noHelmetId, 0.f, 1.f, 0.f, 0.f);
+        if (noHelmetId >= 0 && !helmetDetected && !helmetViolationDetected)
+        {
+            const float width = person[2] - person[0];
+            const float height = person[3] - person[1];
+            detections.push_back({
+                {"cls", noHelmetId},
+                {"score", person[4]},
+                {"box", {person[0] + width * 0.25f, person[1], person[2] - width * 0.25f,
+                         person[1] + height * HELMET_REGION_BOTTOM}},
+            });
+        }
+
+        const bool vestDetected = HasDetectionInRegion(
+            det, count, i, vestId, VEST_REGION_TOP, VEST_REGION_BOTTOM, 0.1f, 0.1f);
+        const bool vestViolationDetected = HasDetectionInRegion(
+            det, count, i, noVestId, 0.f, 1.f, 0.f, 0.f);
+        if (noVestId >= 0 && !vestDetected && !vestViolationDetected)
+        {
+            const float width = person[2] - person[0];
+            const float height = person[3] - person[1];
+            detections.push_back({
+                {"cls", noVestId},
+                {"score", person[4]},
+                {"box", {person[0] + width * 0.1f, person[1] + height * VEST_REGION_TOP,
+                         person[2] - width * 0.1f, person[1] + height * VEST_REGION_BOTTOM}},
+            });
+        }
+    }
+    return detections;
+}
+
+// {"board":..,"frame_topic":..,"labels":[..],"alert_labels":[..],"width":..,"height":..,"infer_ms":..,"detections":[...]}
+// det 는 TModel::Run 결과 (박스는 원본 프레임 픽셀 기준)
+std::string ResultJson(const TConfig& cfg, const std::string& frameTopic, const cv::Mat& img, const TTensor& det,
+                       const double inferMs)
+{
+    const nlohmann::json detections = BuildDetections(cfg, det);
     const nlohmann::json result = {
         {"board", cfg.board},
         {"frame_topic", frameTopic},
