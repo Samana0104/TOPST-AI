@@ -39,6 +39,8 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 - AI-G 에서 돌릴 코드는 C++ 뿐이다. AI-G 에서 Python 확인은 할 수 없다.
   D3-G 와 aarch64·glibc 2.35·gcc 11 이 같아서 D3-G 에서 빌드해 보낸다. 단 OpenCV 는 AI-G 가 4.5.5(D3-G 4.5.4)이고
   `cv::Size` 등을 넘기는 ABI 가 달라서, AI-G 의 `.so` 와 4.5.5 헤더로 링크한다 (`make build-aig` 가 처리).
+  libstdc++ 는 AI-G 가 GLIBCXX_3.4.29 까지다. D3-G 에서 링크하면 `condition_variable::wait()` 같은 함수가 3.4.30 으로 잡혀
+  AI-G 에서 실행이 안 되므로 `wait_for` 를 쓴다 (`make build-aig` 가 검사).
 - 보드 추론은 NPU 만 쓴다 (`"backend": "npu"`). CPU 백엔드·onnxruntime 은 제거했다: AI-G 에서 onnxruntime 4 스레드는 segfault, 3 스레드 반복 실행 중 보드가 재부팅됐다.
 - AI-G 의 NPU 는 `libtcndnpu.so`, `/dev/npu0`, 모델은 폴더(`net.so`, `npu_cmd.bin`, `quantized_network.bin`).
   헤더는 공식 `topst-development/libtc-ndnpu` 를 `make build-aig` 가 받는다. 입력은 RGB HWC uint8 (`ai-g.json` 은 NHWC, scale 1).

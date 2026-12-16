@@ -3,6 +3,7 @@
   "mode": "fire",
   "backend": "npu",
   "model": "models/npu_fire",
+  "npu_cluster": 1,
   "input_width": 640,
   "input_height": 640,
   "layout": "NHWC",

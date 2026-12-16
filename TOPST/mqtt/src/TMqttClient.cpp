@@ -3,7 +3,7 @@
 #include <stdexcept>
 
 #include "TConfig.h"
-#include "TModel.h"
+#include "TModelWorker.h"
 
 #ifdef TOPST_WITH_MQTT
 #include <mosquitto.h>
@@ -88,17 +88,20 @@ TMqttClient::TMqttClient()
     // NPU 로드가 실패하면 브로커에 붙기 전에 끝낸다
     for (const TConfig& modelCfg : modelCfgs)
     {
-        TModelSlot slot;
-        slot.model = std::make_unique<TModel>(modelCfg);
-        slot.resultTopic = cfg.resultTopic;
-        const size_t placeholder = slot.resultTopic.find(BOARD_PLACEHOLDER);
+        std::string resultTopic = cfg.resultTopic;
+        const size_t placeholder = resultTopic.find(BOARD_PLACEHOLDER);
         if (placeholder != std::string::npos)
         {
-            slot.resultTopic.replace(placeholder, BOARD_PLACEHOLDER.size(), modelCfg.board);
+            resultTopic.replace(placeholder, BOARD_PLACEHOLDER.size(), modelCfg.board);
         }
-        std::cerr << "[" << modelCfg.board << "] " << modelCfg.model.string() << " (" << modelCfg.mode << ") -> "
-                  << slot.resultTopic << "\n";
-        models.push_back(std::move(slot));
+        std::cerr << "[" << modelCfg.board << "] " << modelCfg.model.string() << " (" << modelCfg.mode << ", npu"
+                  << modelCfg.npuCluster << ") -> " << resultTopic << "\n";
+        TResultHandler onResult = [this, resultTopic](const TConfig& resultCfg, const std::string& frameTopic,
+                                                      const cv::Mat& img, const TTensor& det, const double inferMs)
+        {
+            Publish(resultTopic, ResultJson(resultCfg, frameTopic, img, det, inferMs));
+        };
+        workers.push_back(std::make_unique<TModelWorker>(modelCfg, std::move(onResult)));
     }
     topic = cfg.frameTopic;
     controlTopic = cfg.modeTopic;
@@ -132,6 +135,8 @@ TMqttClient::TMqttClient()
 
 TMqttClient::~TMqttClient()
 {
+    // 작업 스레드가 Publish 로 client 를 쓰므로 먼저 멈춘다
+    workers.clear();
     // disconnect 가 상태를 '끊는 중' 으로 바꿔야 재연결 중인 스레드도 끝난다
     mosquitto_disconnect(client.get());
     mosquitto_loop_stop(client.get(), false);
@@ -168,7 +173,14 @@ void TMqttClient::Run(const std::atomic<bool>& stopRequested)
     {
         if (WaitMessage(frameTopic, jpg, FRAME_WAIT))
         {
-            InferFrame(frameTopic, jpg);
+            DispatchFrame(frameTopic, jpg);
+        }
+        for (const std::unique_ptr<TModelWorker>& worker : workers)
+        {
+            if (worker->Failed())
+            {
+                throw std::runtime_error("[" + worker->Config().board + "] 추론 실패로 종료");
+            }
         }
         if (std::chrono::steady_clock::now() - lastReport >= REPORT_INTERVAL)
         {
@@ -178,44 +190,42 @@ void TMqttClient::Run(const std::atomic<bool>& stopRequested)
     }
 }
 
-void TMqttClient::InferFrame(const std::string& frameTopic, const std::vector<uint8_t>& jpg)
+void TMqttClient::DispatchFrame(const std::string& frameTopic, const std::vector<uint8_t>& jpg)
 {
-    cv::Mat img; // 켜진 모델이 있을 때만 디코딩한다
-    for (TModelSlot& slot : models)
+    std::vector<TModelWorker*> enabled;
+    for (const std::unique_ptr<TModelWorker>& worker : workers)
     {
-        const TConfig& modelCfg = slot.model->Config();
-        if (!ModelEnabled(modelCfg.mode, frameTopic))
+        if (ModelEnabled(worker->Config().mode, frameTopic))
         {
-            continue;
+            enabled.push_back(worker.get());
         }
-        if (img.empty())
-        {
-            img = cv::imdecode(jpg, cv::IMREAD_COLOR);
-            if (img.empty())
-            {
-                std::cerr << "warn: JPEG 디코딩 실패 (" << frameTopic << ", " << jpg.size() << " bytes)\n";
-                return;
-            }
-        }
-        const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
-        const TTensor det = slot.model->Run(img);
-        const double ms = ElapsedMs(t0);
-        Publish(slot.resultTopic, ResultJson(modelCfg, frameTopic, img, det, ms));
-        ++slot.frames;
-        slot.inferTotalMs += ms;
+    }
+    if (enabled.empty())
+    {
+        return;
+    }
+    // 한 번만 디코딩해 켜진 모델이 같이 읽는다 (읽기 전용이라 스레드 간 공유해도 된다)
+    const std::shared_ptr<const cv::Mat> img = std::make_shared<const cv::Mat>(cv::imdecode(jpg, cv::IMREAD_COLOR));
+    if (img->empty())
+    {
+        std::cerr << "warn: JPEG 디코딩 실패 (" << frameTopic << ", " << jpg.size() << " bytes)\n";
+        return;
+    }
+    for (TModelWorker* worker : enabled)
+    {
+        worker->Submit(frameTopic, img);
     }
 }
 
 void TMqttClient::Report(const double seconds)
 {
     std::ostringstream line;
-    for (TModelSlot& slot : models)
+    for (const std::unique_ptr<TModelWorker>& worker : workers)
     {
-        const double avgMs = slot.frames ? slot.inferTotalMs / slot.frames : 0.0;
-        line << "[" << slot.model->Config().board << "] " << slot.frames / seconds << " fps, infer " << avgMs
-             << " ms  ";
-        slot.frames = 0;
-        slot.inferTotalMs = 0.0;
+        const TWorkerStats stats = worker->TakeStats();
+        const double avgMs = stats.frames ? stats.inferTotalMs / stats.frames : 0.0;
+        line << "[" << worker->Config().board << "] " << stats.frames / seconds << " fps, infer " << avgMs
+             << " ms, drop " << stats.dropped << "  ";
     }
     line << "mqtt " << (IsConnected() ? "연결됨" : "끊김");
     std::cerr << line.str() << "\n";

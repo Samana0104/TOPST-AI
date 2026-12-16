@@ -25,10 +25,11 @@ make build-aig  # AI-G 용 (보통 PC 의 run.bat deploy 가 부른다)
 ## 모델 설정을 바꿀 때
 `board` 는 결과 토픽(`topst/{board}/result`)과 결과 JSON 의 이름, `mode` 는 D3-G 토글에서 이 모델을 켜는 이름(`construction`, `fire`)이다.
 모델을 더하려면 `<name>.json` 을 만들고 `config.json` 의 `models` 에 이름을 넣는다.
+`npu_cluster`(0, 1)는 모델이 쓸 NPU(`/dev/npu0`, `/dev/npu1`)다. 모델마다 다르게 두면 각자 작업 스레드에서 동시에 추론한다 (같으면 번갈아 쓴다).
 전처리 값(`color`, `letterbox`, `scale`, `mean`, `std`, `layout`)은 **학습할 때 쓴 값과 같아야** 한다.
 
 ## 작업자·화재 모델 동시 실행
-AI-G에서 `./run.sh` 하나로 실행한다. 한 프로세스가 `models` 의 모델을 모두 NPU 에 올린 채 기본 토픽 `topst/+/frame`의 모든 JPEG 프레임을 구독하고, 프레임마다 켜진 모델만 차례로 추론한다.
+AI-G에서 `./run.sh` 하나로 실행한다. 한 프로세스가 `models` 의 모델을 모두 NPU 에 올린 채 기본 토픽 `topst/+/frame`의 모든 JPEG 프레임을 구독한다. 프레임은 한 번 디코딩해 켜진 모델의 작업 스레드에 나눠 주고, 각 모델은 카메라마다 최신 프레임만 돌아가며 추론한다.
 
 ```sh
 ./run.sh

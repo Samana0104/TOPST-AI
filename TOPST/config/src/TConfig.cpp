@@ -39,6 +39,7 @@ TConfig LoadModelConfig(const std::filesystem::path& root, const std::string& na
         c.mode = j.at("mode").get<std::string>();
         c.backend = j.at("backend").get<std::string>();
         c.model = root / j.at("model").get<std::string>();
+        c.npuCluster = j.value("npu_cluster", c.npuCluster);
 
         c.inputWidth = j.at("input_width").get<int>();
         c.inputHeight = j.at("input_height").get<int>();
@@ -60,6 +61,10 @@ TConfig LoadModelConfig(const std::filesystem::path& root, const std::string& na
     if (c.mode.empty() || c.mode == "both" || c.mode == "off")
     {
         throw std::runtime_error("config 오류 (" + path.string() + "): mode 는 both·off 가 아닌 이름이어야 함");
+    }
+    if (c.npuCluster != 0 && c.npuCluster != 1)
+    {
+        throw std::runtime_error("config 오류 (" + path.string() + "): npu_cluster 는 0 또는 1");
     }
     return c;
 }

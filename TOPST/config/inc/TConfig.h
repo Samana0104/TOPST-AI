@@ -13,6 +13,7 @@ struct TConfig
     std::string mode;  // D3-G 토글에서 이 모델을 켜는 이름 ("construction", "fire"). 토글이 "both" 면 모두 켠다
     std::string backend; // "npu"
     std::filesystem::path model;
+    int npuCluster = 0; // /dev/npu<n> (AI-G 는 0, 1). 모델마다 다르게 두면 동시에 추론한다
 
     int inputWidth = 0;
     int inputHeight = 0;

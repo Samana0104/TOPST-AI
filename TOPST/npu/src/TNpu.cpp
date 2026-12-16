@@ -28,7 +28,6 @@ namespace KTopst
 {
 namespace
 {
-constexpr int NPU_CLUSTER = 0; // AI-G 는 0, 1 두 클러스터
 constexpr int RUN_TIMEOUT_MS = 1000;
 constexpr int RGB24_WIDTH_ALIGN = 16; // RGB24 입력은 가로가 16 의 배수여야 한다 (tc-nn-app 기준)
 constexpr int CHANNELS = 3;
@@ -64,10 +63,10 @@ struct TNpu::TImpl
 {
     explicit TImpl(const TConfig& cfg)
     {
-        npu.reset(npu_open(NPU_CLUSTER));
+        npu.reset(npu_open(cfg.npuCluster));
         if (!npu)
         {
-            throw std::runtime_error("npu_open 실패: /dev/npu" + std::to_string(NPU_CLUSTER));
+            throw std::runtime_error("npu_open 실패: /dev/npu" + std::to_string(cfg.npuCluster));
         }
 
         const std::string dir = cfg.model.string();

@@ -76,6 +76,8 @@ build-aig: $(JSON_HDR) $(AIG_CV_SRC) $(NPU_SRC) $(MOSQ_LIB)
 		-DTOPST_WITH_NPU=ON -DNPU_INCLUDE_DIR=$(abspath $(NPU_SRC))/lib/include \
 		-DTOPST_WITH_MQTT=ON -DMOSQUITTO_ROOT=$(abspath $(MOSQ_SRC)) -DNLOHMANN_JSON_INCLUDE_DIR=$(abspath $(JSON_DIR))
 	cmake --build $(AIG_BUILD) -j$$(nproc)
+	@# AI-G libstdc++ 는 GLIBCXX_3.4.29 까지라 그보다 새 심볼을 쓰면 AI-G 에서 실행이 안 된다
+	@! objdump -T $(AIG_BUILD)/topst | grep -E 'GLIBCXX_3\.4\.(3[0-9])' || { echo "AI-G 에 없는 libstdc++ 심볼 (위) 사용"; exit 1; }
 	rm -rf $(AIG_DIST)
 	mkdir -p $(AIG_DIST)
 	cp $(AIG_BUILD)/topst $(AIG_DIST)/
