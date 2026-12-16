@@ -80,11 +80,20 @@ void TInferPool::Stop()
         stopping = true;
     }
     jobArrived.notify_all();
+    jobTaken.notify_all();
     for (std::thread& thread : threads)
     {
         thread.join();
     }
     threads.clear();
+}
+
+bool TInferPool::WaitForRoom(const std::chrono::milliseconds timeout)
+{
+    std::unique_lock<std::mutex> lock(mutex);
+    const bool room =
+        jobTaken.wait_for(lock, timeout, [this] { return stopping || pendingJobs.size() < clusters.size(); });
+    return room;
 }
 
 void TInferPool::Submit(const std::size_t modelIndex, const std::string& frameTopic,
@@ -147,6 +156,7 @@ void TInferPool::Loop(std::vector<std::unique_ptr<TNpu>>& npus)
             frame = std::move(pending->second);
             pendingJobs.erase(pending);
         }
+        jobTaken.notify_one();
 
         // 스레드 밖으로 예외가 나가면 프로그램이 바로 죽는다. 표시만 하고 TMqttClient::Run 이 종료시킨다
         try

@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
@@ -47,6 +48,9 @@ public:
     TInferPool(const TInferPool&) = delete;
     TInferPool& operator=(const TInferPool&) = delete;
 
+    // 대기 작업이 클러스터 수보다 적어질 때까지 timeout 만큼 기다린다. 자리가 나면 true
+    // 호출부는 자리가 날 때만 다음 프레임을 디코딩해, 버려질 프레임을 디코딩하지 않는다
+    [[nodiscard]] bool WaitForRoom(std::chrono::milliseconds timeout);
     void Submit(std::size_t modelIndex, const std::string& frameTopic, std::shared_ptr<const cv::Mat> frame);
     // 모델별로 지난 호출 이후 통계를 돌려주고 0 으로 되돌린다
     [[nodiscard]] std::vector<TModelStats> TakeStats();
@@ -64,6 +68,7 @@ private:
     std::vector<std::vector<std::unique_ptr<TNpu>>> clusters; // [클러스터][모델]
     mutable std::mutex mutex;
     std::condition_variable jobArrived;
+    std::condition_variable jobTaken;
     std::map<TJobKey, std::shared_ptr<const cv::Mat>> pendingJobs;
     std::deque<TJobKey> jobOrder;
     std::vector<TModelStats> stats;

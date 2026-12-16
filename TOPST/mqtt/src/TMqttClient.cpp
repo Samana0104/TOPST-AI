@@ -281,7 +281,8 @@ void TMqttClient::Run(const std::atomic<bool>& stopRequested)
     std::chrono::steady_clock::time_point lastReport = std::chrono::steady_clock::now();
     while (!stopRequested)
     {
-        if (WaitMessage(frameTopic, jpg, FRAME_WAIT))
+        // NPU 가 밀려 있으면 디코딩하지 않는다. 그동안 들어온 프레임은 OnMessage 가 카메라마다 최신 것으로 바꿔 둔다
+        if (pool->WaitForRoom(FRAME_WAIT) && WaitMessage(frameTopic, jpg, FRAME_WAIT))
         {
             DispatchFrame(frameTopic, jpg);
         }
@@ -337,7 +338,13 @@ void TMqttClient::Report(const double seconds)
         line << "[" << modelCfgs[i].name << "] " << stats.frames / seconds << " fps, infer " << avgMs
              << " ms, drop " << stats.dropped << "  ";
     }
-    line << "mqtt " << (IsConnected() ? "연결됨" : "끊김");
+    int skipped = 0;
+    {
+        std::scoped_lock lock(mutex);
+        skipped = skippedFrames;
+        skippedFrames = 0;
+    }
+    line << "skip " << skipped << "  mqtt " << (IsConnected() ? "연결됨" : "끊김");
     std::cerr << line.str() << "\n";
 }
 
@@ -477,6 +484,7 @@ void TMqttClient::OnMessage(mosquitto* /*client*/, void* self, const mosquitto_m
         else
         {
             message->second.assign(data, data + msg->payloadlen);
+            ++owner->skippedFrames;
         }
     }
     owner->messageArrived.notify_one();

@@ -25,7 +25,7 @@ struct TMosquittoDeleter
 // libmosquitto 클라이언트 + 추론. 받은 프레임을 한 번 디코딩해 켜진 모델마다 TInferPool 에 넘긴다.
 // 결과는 추론 스레드가 모델별 결과 토픽에 보낸다
 // 영상 토픽마다 최신 메시지 하나만 보관해 카메라별 추론 기회를 유지한다
-// (추론이 느리면 같은 토픽의 지난 프레임은 버린다: 실시간이라 쌓아 둘 이유가 없다)
+// NPU 가 밀려 있으면 디코딩하지 않고 기다리므로, 지난 프레임은 JPEG 상태로 버려진다 (실시간이라 쌓아 둘 이유가 없다)
 // 연결·재연결은 libmosquitto 의 백그라운드 스레드가 한다. 브로커가 늦게 떠도 생성은 성공한다
 class TMqttClient final
 {
@@ -68,5 +68,6 @@ private:
     std::map<std::string, std::string> cameraModes;
     bool connected = false;
     bool warnedTopicLimit = false;
+    int skippedFrames = 0; // 디코딩 전에 같은 카메라의 새 프레임으로 바뀐 수
 };
 } // namespace KTopst
