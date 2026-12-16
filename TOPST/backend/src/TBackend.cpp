@@ -2,7 +2,7 @@
 
 #include <stdexcept>
 
-#include "TPre.h"
+#include "TProcess.h"
 
 namespace KTopst
 {

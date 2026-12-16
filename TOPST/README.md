@@ -10,7 +10,7 @@
 *.json     보드별 설정 (파일 이름 = --board 이름)
 models/    Window에서 scp로 받은 모델 (git 제외)
 samples/   테스트 입력 이미지
-main.cpp, CMakeLists.txt, backend/ common/ config/ mqtt/ post/ pre/   추론 프로그램 (C++)
+main.cpp, CMakeLists.txt, backend/ common/ config/ mqtt/ process/   추론 프로그램 (C++)
 run.sh     AI-G 실행 (./run.sh 만 치면 사용법)
 outputs/   --dump 결과 (git 제외)
 ```

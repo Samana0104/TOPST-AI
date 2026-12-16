@@ -54,7 +54,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `Window/train.py`, `Window/export.py`, `Window/convert.py` | YOLO 학습, `best.pt` → `export/model.onnx` → `export/npu/` | 자유 |
 | `Window/datasets/`, `runs/`, `export/`, `.venv/`, `toolkit/` | 데이터셋, 학습 결과, 보드로 보낼 모델, 가상환경, NPU 툴킷 | 커밋하지 않는다 |
 | `TOPST/*.json` | 보드별 설정 (전처리 값, 모델 경로, 백엔드, 라벨). 파일 이름이 `--board` 이름 | 자유 |
-| `TOPST/` C++ | 보드 추론 (`main.cpp`, `CMakeLists.txt`, 모듈마다 `inc/` + `src/`: `backend/ common/ config/ mqtt/ post/ pre/`) | 자유 |
+| `TOPST/` C++ | 보드 추론 (`main.cpp`, `CMakeLists.txt`, 모듈마다 `inc/` + `src/`: `backend/ common/ config/ mqtt/ process/`) | 자유 |
 | `TOPST/Makefile` | D3-G 용: `deps` / `build` / `run-cpp` / `build-aig`(AI-G 용 빌드) | 자유 |
 | `TOPST/run.sh` | AI-G 용 실행 (`./run.sh` 만 치면 사용법, 상주는 `./run.sh mqtt <board>`; 기본은 `topst/+/frame`). 두 모델을 각 프로세스로 실행한다 | 자유 |
 | `TOPST/bin/`, `dist-aig/`, `build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
@@ -62,7 +62,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `Client/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, 설정 `config.json`, 라즈베리는 `make run`, 윈도우 PC 는 `run.bat` + 미리보기 창) | 자유 |
 | `D3G/` | 서버: MQTT 로 프레임·추론 결과 수신, 웹 제공(`/` 영상+박스, `/stream`, `/frame.jpg`), 최근 결과 조회(`/results/latest`). 설정 `config.json`(브로커, 결과 토픽), 카메라는 영상 토픽으로 자동 등록·제거. FastAPI, `make deps` / `make run` | 자유 |
 
-- C++ 모듈은 폴더 안에 `inc/`(헤더)와 `src/`(구현)를 둔다. (`pre/inc/TPre.h`, `pre/src/TPre.cpp`) `main.cpp` 는 `TOPST/` 최상위.
+- C++ 모듈은 폴더 안에 `inc/`(헤더)와 `src/`(구현)를 둔다. (`process/inc/TProcess.h`, `process/src/TProcess.cpp`) `main.cpp` 는 `TOPST/` 최상위.
   새 모듈은 `TOPST/` 에 폴더를 만들고 `CMakeLists.txt` 의 `TOPST_MODULES` 에 추가한다. 등록된 모듈의 `src/*.cpp` 는 자동 포함된다.
 - 모든 모듈의 `inc/` 가 한 include 경로를 공유하므로 헤더 파일 이름은 모듈끼리 겹치지 않게 짓는다.
 
@@ -104,7 +104,7 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 | 함수·멤버 함수 | PascalCase | `LoadConfig()`, `Preprocess()`, `Run()` |
 | 변수·매개변수·멤버 변수 | camelCase (접미사 없음) | `inputWidth`, `padValue`, `session` |
 | 상수 | 대문자 + SNAKE_CASE | `DEFAULT_THREADS` |
-| 파일 | `T` + PascalCase, 클래스명과 맞춤 (클래스가 없으면 모듈 이름) | `TCpuBackend.cpp`, `TPre.h` / `TPre.cpp` |
+| 파일 | `T` + PascalCase, 클래스명과 맞춤 (클래스가 없으면 모듈 이름) | `TCpuBackend.cpp`, `TProcess.h` / `TProcess.cpp` |
 
 - 구현 전용 클래스·함수는 `.cpp` 안의 `KTopst` 속 익명 네임스페이스에 둔다. (`TCpuBackend.cpp` 의 `TCpuBackend`)
 - 외부 C 헤더(`npu_api.h`)는 `extern "C"` 로 감싸 네임스페이스 밖에서 include 한다.

@@ -21,8 +21,7 @@
 #include "TBackend.h"
 #include "TConfig.h"
 #include "TMqttClient.h"
-#include "TPost.h"
-#include "TPre.h"
+#include "TProcess.h"
 
 namespace
 {
