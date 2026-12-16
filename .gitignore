@@ -39,6 +39,9 @@ venv/
 *.log
 logs/
 
+# D3-G 감지 이벤트 DB와 이미지
+/D3G/data/
+
 # VS Code CMake Tools 가 워크스페이스를 열 때 만드는 빌드 폴더 (보드 빌드는 TOPST/build 따로 사용)
 /build/
 

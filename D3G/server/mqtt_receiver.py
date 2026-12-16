@@ -1,5 +1,6 @@
 """카메라별 최신 JPEG, 추론 결과 및 MQTT 수신 지표."""
 import json
+import sqlite3
 import threading
 import time
 from collections import deque
@@ -8,6 +9,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import paho.mqtt.client as mqtt
+
+from .event_store import ALERT_LABELS, EventStore
 
 ALERT_REFRESH_S = 0.5
 RECONNECT_MIN_S = 1
@@ -112,11 +115,13 @@ def record_result(state: CameraState, result: dict, now: float) -> None:
 
 class MqttReceiver:
     def __init__(self, host: str, port: int, result_topic: str,
-                 inference_mode_topic: str = INFERENCE_MODE_TOPIC) -> None:
+                 inference_mode_topic: str = INFERENCE_MODE_TOPIC,
+                 event_store: EventStore | None = None) -> None:
         self.host, self.port = host, port
         self._inference_mode_topic = inference_mode_topic
-        self._default_mode = (True, True)
-        self._camera_modes: dict[str, tuple[bool, bool]] = {}
+        self._event_store = event_store
+        self._worker_enabled = True
+        self._fire_enabled = True
         self._rejected: set[str] = set()
         self._lock = threading.Lock()
         self._states: dict[str, CameraState] = {}   # 영상 토픽 -> 상태
@@ -304,22 +309,43 @@ class MqttReceiver:
                 return
             worker_enabled, fire_enabled = self._camera_modes.get(frame_topic, self._default_mode)
             if msg.topic == FIRE_RESULT_TOPIC:
-                if not fire_enabled or getattr(msg, "retain", False):
+                if self._fire_enabled and not getattr(msg, "retain", False):
+                    state.fire_result = screen_result(result)
+                    state.fire_results += 1
+                    state.fire_result_at = now
+                    state.fire_result_times.append(now)
+                    recent_rate(state.fire_result_times, now)
+                    active = has_alert(state.fire_result)
+                    if active:
+                        state.fire_last_alert_at = time.time()
+                    self._update_alert(frame_topic, state, active, now)
+                    frame = state.frame
+                    source = "fire"
+                else:
                     return
-                state.fire_result = screen_result(result)
-                state.fire_results += 1
-                state.fire_result_at = now
-                state.fire_result_times.append(now)
-                recent_rate(state.fire_result_times, now)
-                active = has_alert(state.fire_result)
-                if active:
-                    state.fire_last_alert_at = time.time()
-                self._update_alert(frame_topic, state, active, now)
-            elif worker_enabled:
+            elif self._worker_enabled:
                 record_result(state, result, now)
+                frame = state.frame
+                source = "worker"
             else:
                 return
-        self._notify()
+        self._record_alert_events(frame_topic, source, result, frame)
+
+    def _record_alert_events(
+        self, frame_topic: str, source: str, result: dict, frame: bytes | None,
+    ) -> None:
+        if self._event_store is None:
+            return
+        labels = result.get("labels", [])
+        detections = []
+        for detection in result["detections"]:
+            class_id = detection["cls"]
+            if class_id < len(labels) and labels[class_id] in ALERT_LABELS:
+                detections.append((labels[class_id], detection["box"]))
+        try:
+            self._event_store.record_detections(frame_topic, source, detections, frame)
+        except sqlite3.Error as err:
+            print(f"[events] 감지 기록 저장 실패: {frame_topic}: {err}")
 
     def latest(self, camera: str) -> tuple[int, bytes | None]:
         """(순번, JPEG). 순번이 같으면 새 프레임이 아니다. 지워진 카메라면 (0, None)."""

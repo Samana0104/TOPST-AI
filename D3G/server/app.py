@@ -10,41 +10,37 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Body, FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, Response, StreamingResponse
+from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 
 from .config import ConfigManager
+from .event_store import EventStore
 from .mqtt_receiver import INFERENCE_MODE_TOPIC, MqttReceiver
 
 # 카메라·라벨은 설정하지 않는다: 영상 토픽이 들어오면 카메라가 추가되고, 라벨은 AI-G 결과에 실려 온다
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.json"
 DASHBOARD_HTML = Path(__file__).with_name("dashboard.html")
 STREAM_POLL_S = 0.02
-STATUS_INTERVAL_S = 1.0
+DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+event_store = EventStore(DATA_DIR / "events.sqlite3", DATA_DIR / "event_images")
 
 
 try:
     config = ConfigManager(CONFIG_PATH)
 except RuntimeError as err:
     raise SystemExit(str(err)) from err   # 설정 오류는 traceback 없이 이유만 보여 주고 종료
-receiver = MqttReceiver(config.mqtt.broker, config.mqtt.port, config.mqtt.result_topic, INFERENCE_MODE_TOPIC)
-subscribers: set[asyncio.Event] = set()
-
-
-def notify_subscribers() -> None:
-    for updated in subscribers:
-        updated.set()
+receiver = MqttReceiver(
+    config.mqtt.broker, config.mqtt.port, config.mqtt.result_topic,
+    INFERENCE_MODE_TOPIC, event_store,
+)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    loop = asyncio.get_running_loop()
-    # MQTT 콜백은 별도 스레드에서 호출되므로 구독자 갱신은 서버 루프에서 처리한다.
-    receiver.start(lambda: loop.call_soon_threadsafe(notify_subscribers))
-    try:
-        yield
-    finally:
-        receiver.stop()
+    event_store.initialize()
+    receiver.start()
+    yield
+    receiver.stop()
 
 
 app = FastAPI(title="TOPST D3-G Server", lifespan=lifespan)
@@ -147,3 +143,21 @@ def latest_result() -> dict:
     if result is None:
         raise HTTPException(404, "아직 받은 추론 결과가 없음 (AI-G: ./run.sh mqtt)")
     return {**result, "age_s": round(age, 2)}
+
+
+@app.get("/events")
+def events(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)) -> dict:
+    return event_store.list_events(limit, offset)
+
+
+@app.post("/events/image-saving")
+def set_image_saving(enabled: bool = Body(embed=True)) -> dict:
+    return {"image_saving": event_store.set_image_saving(enabled)}
+
+
+@app.get("/events/{event_id}/image")
+def event_image(event_id: int) -> FileResponse:
+    image_path = event_store.image_path(event_id)
+    if image_path is None:
+        raise HTTPException(404, "저장된 감지 이미지가 없음")
+    return FileResponse(image_path, media_type="image/jpeg")

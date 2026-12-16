@@ -90,6 +90,27 @@ dt { color: var(--muted); font-size: .78rem; }
 dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
 .summary { border-top: 1px solid var(--border); margin: 14px 0 0; padding-top: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .last-alert { color: var(--muted); font-size: .8rem; margin: 8px 0 0; }
+.event-history { margin-top: 28px; padding: 18px; background: #1b2530; border: 1px solid var(--border); border-radius: 12px; }
+.event-heading, .event-controls, .event-pagination, .event-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.event-heading, .event-pagination { justify-content: space-between; }
+.event-controls button, .event-pagination button {
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #111820;
+  color: #ecf3f9;
+  font: inherit;
+  cursor: pointer;
+}
+.event-controls button[aria-pressed="true"] { border-color: #5aa88f; background: #26483f; color: #cef8e7; }
+.event-controls button:disabled, .event-pagination button:disabled { opacity: .5; cursor: default; }
+.event-status { color: var(--muted); font-size: .85rem; }
+.event-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin: 16px 0; }
+.event-item { min-width: 0; padding: 12px; background: #111820; border: 1px solid var(--border); border-radius: 8px; }
+.event-meta { justify-content: space-between; margin-bottom: 8px; color: var(--muted); font-size: .8rem; }
+.event-item strong { display: block; margin-bottom: 8px; }
+.event-item img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #090e14; border-radius: 5px; }
+.event-no-image { display: grid; place-items: center; min-height: 100px; color: var(--muted); background: #090e14; border-radius: 5px; font-size: .85rem; }
 @media (max-width: 750px) { .cameras { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -135,7 +156,24 @@ dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
     </footer>
   </section>
 </template>
+<section class="event-history" aria-labelledby="event-title">
+  <div class="event-heading">
+    <h2 id="event-title">감지 기록</h2>
+    <div class="event-controls">
+      <button id="image-saving-toggle" type="button" aria-pressed="true">이미지 저장: 켜짐</button>
+      <button id="refresh-events" type="button">새로고침</button>
+    </div>
+  </div>
+  <p class="event-status" id="event-status" role="status">감지 기록을 불러오는 중</p>
+  <div class="event-list" id="event-list"></div>
+  <div class="event-pagination">
+    <button id="newer-events" type="button" disabled>최신 기록</button>
+    <button id="older-events" type="button" disabled>이전 기록</button>
+  </div>
+</section>
 <script>
+const POLL_MS = 250;
+const EVENT_PAGE_SIZE = 20;
 const labels = new Map(Object.entries({
   helmet: "안전모",
   "no-helmet": "안전모 미착용",
@@ -147,6 +185,22 @@ const labels = new Map(Object.entries({
 }));
 const cameraList = document.querySelector("#cameras");
 const panels = new Map();
+let workerEnabled = true;
+let fireEnabled = true;
+let inferenceModeAvailable = false;
+let inferenceModePending = false;
+let inferenceModeNotice = "";
+let dashboardState = null;
+let eventOffset = 0;
+let eventTotal = 0;
+let imageSavingEnabled = true;
+let eventLoading = false;
+let imageSavingPending = false;
+const eventList = document.querySelector("#event-list");
+const eventStatus = document.querySelector("#event-status");
+const imageSavingToggle = document.querySelector("#image-saving-toggle");
+const newerEventsButton = document.querySelector("#newer-events");
+const olderEventsButton = document.querySelector("#older-events");
 
 function labelText(label) {
   return labels.get(label) ?? label;
@@ -417,9 +471,135 @@ function render(data) {
   if (alerts.textContent !== message) alerts.textContent = message;
 }
 
-const cameraEvents = new EventSource("/cameras/events");
-cameraEvents.onmessage = (event) => render(JSON.parse(event.data));
-cameraEvents.onerror = () => render(null);
+function updateEventControls() {
+  imageSavingToggle.textContent = "이미지 저장: " + (imageSavingEnabled ? "켜짐" : "꺼짐");
+  imageSavingToggle.setAttribute("aria-pressed", String(imageSavingEnabled));
+  imageSavingToggle.disabled = imageSavingPending;
+  newerEventsButton.disabled = eventOffset === 0;
+  olderEventsButton.disabled = eventOffset + EVENT_PAGE_SIZE >= eventTotal;
+}
+
+function renderEvents(events) {
+  eventList.replaceChildren();
+  if (!events.length) {
+    const empty = document.createElement("p");
+    empty.className = "event-no-image";
+    empty.textContent = "저장된 감지 기록이 없습니다";
+    eventList.append(empty);
+    return;
+  }
+  for (const event of events) {
+    const item = document.createElement("article");
+    item.className = "event-item";
+    const meta = document.createElement("div");
+    meta.className = "event-meta";
+    const camera = document.createElement("span");
+    camera.textContent = event.camera_id;
+    const time = document.createElement("time");
+    time.dateTime = event.detected_at;
+    time.textContent = new Date(event.detected_at).toLocaleString("ko-KR");
+    meta.append(camera, time);
+    const label = document.createElement("strong");
+    label.textContent = labelText(event.label);
+    item.append(meta, label);
+    if (event.image_url) {
+      const link = document.createElement("a");
+      link.href = event.image_url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      const image = document.createElement("img");
+      image.src = event.image_url;
+      image.alt = event.camera_id + " " + labelText(event.label) + " 감지 이미지";
+      image.loading = "lazy";
+      link.append(image);
+      item.append(link);
+    } else {
+      const noImage = document.createElement("div");
+      noImage.className = "event-no-image";
+      noImage.textContent = "이미지가 저장되지 않은 기록";
+      item.append(noImage);
+    }
+    eventList.append(item);
+  }
+}
+
+async function loadEvents() {
+  if (eventLoading) return;
+  eventLoading = true;
+  try {
+    const query = new URLSearchParams({limit: String(EVENT_PAGE_SIZE), offset: String(eventOffset)});
+    const response = await fetch("/events?" + query, {cache: "no-store"});
+    if (!response.ok) throw new Error("감지 기록 조회 실패");
+    const data = await response.json();
+    eventTotal = data.total;
+    imageSavingEnabled = data.image_saving;
+    renderEvents(data.events);
+    const shown = data.events.length
+      ? (eventOffset + 1) + "–" + (eventOffset + data.events.length) : "0";
+    eventStatus.textContent = "전체 " + eventTotal + "건 · 표시 " + shown;
+    updateEventControls();
+  } catch {
+    eventStatus.textContent = "감지 기록을 불러오지 못했습니다";
+  } finally {
+    eventLoading = false;
+  }
+}
+
+async function toggleImageSaving() {
+  if (imageSavingPending) return;
+  imageSavingPending = true;
+  updateEventControls();
+  try {
+    const response = await fetch("/events/image-saving", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({enabled: !imageSavingEnabled}),
+    });
+    if (!response.ok) throw new Error("이미지 저장 설정 변경 실패");
+    const data = await response.json();
+    imageSavingEnabled = data.image_saving;
+  } catch {
+    eventStatus.textContent = "이미지 저장 설정을 변경하지 못했습니다";
+  } finally {
+    imageSavingPending = false;
+    updateEventControls();
+    await loadEvents();
+  }
+}
+
+imageSavingToggle.addEventListener("click", toggleImageSaving);
+document.querySelector("#refresh-events").addEventListener("click", loadEvents);
+newerEventsButton.addEventListener("click", () => {
+  eventOffset = Math.max(0, eventOffset - EVENT_PAGE_SIZE);
+  loadEvents();
+});
+olderEventsButton.addEventListener("click", () => {
+  if (eventOffset + EVENT_PAGE_SIZE < eventTotal) {
+    eventOffset += EVENT_PAGE_SIZE;
+    loadEvents();
+  }
+});
+
+async function poll() {
+  const request = new AbortController();
+  const timeout = setTimeout(() => request.abort(), 3000);
+  try {
+    const response = await fetch("/cameras", {cache: "no-store", signal: request.signal});
+    if (!response.ok) throw new Error("카메라 상태 조회 실패");
+    render(await response.json());
+  } catch {
+    render(null);
+  } finally {
+    clearTimeout(timeout);
+    setTimeout(poll, POLL_MS);
+  }
+}
+
+poll();
+loadEvents();
+setInterval(() => {
+  if (eventOffset === 0) loadEvents();
+}, 5000);
 </script>
 </body>
 </html>

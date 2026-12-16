@@ -1,9 +1,12 @@
 import json
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from pathlib import Path
 
 from server import mqtt_receiver
+from server.event_store import EventStore
 from server.mqtt_receiver import MqttReceiver
 
 JPEG = b"\xff\xd8test"
@@ -151,6 +154,40 @@ class InferenceModeTests(unittest.TestCase):
             self.assertEqual(camera_state["fire_result"]["labels"], ["fire", "smoke"])
             self.assertIsNotNone(camera_state["last_alert_at"])        # cls 1 = vest = 경고 라벨
             self.assertIsNotNone(camera_state["fire_last_alert_at"])   # cls 0 = fire = 경고 라벨
+
+    def test_alert_detections_are_saved_for_matching_classes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            event_store = EventStore(root / "events.sqlite3", root / "images")
+            event_store.initialize()
+            receiver = MqttReceiver("localhost", 1883, "topst/+/result", event_store=event_store)
+            receiver._on_frame(
+                self.client, None, SimpleNamespace(topic="topst/camera2/frame", payload=JPEG),
+            )
+            result = {
+                "frame_topic": "topst/camera2/frame",
+                "labels": ["fire", "smoke", "no-helmet", "no-vest", "helmet", "person"],
+                "alert_labels": [],
+                "width": 640,
+                "height": 480,
+                "infer_ms": 10,
+                "detections": [
+                    {"cls": class_id, "score": 0.9, "box": [class_id * 20, 0, class_id * 20 + 10, 10]}
+                    for class_id in range(6)
+                ],
+            }
+            receiver._on_result_message(
+                self.client, None, SimpleNamespace(
+                    topic="topst/ai-g/result", payload=json.dumps(result).encode(),
+                ),
+            )
+
+            events = event_store.list_events(10, 0)["events"]
+            self.assertEqual({event["label"] for event in events}, {
+                "fire", "smoke", "no-helmet", "no-vest",
+            })
+            self.assertTrue(all(event["camera_id"] == "camera2" for event in events))
+            self.assertTrue(all(event["image_url"] for event in events))
 
     def test_result_without_labels_has_no_alert_and_bad_labels_are_rejected(self) -> None:
         self.send_frame("a/frame")
