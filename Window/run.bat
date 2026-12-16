@@ -1,15 +1,6 @@
 @echo off
 rem TOPST Windows tool
-rem   Double-click   -> menu
-rem   run.bat setup                                   venv + libraries + SSH key on boards
-rem   run.bat train  --data datasets\mydata\data.yaml [--epochs 100 ...]
-rem   run.bat export [--weights runs\exp\weights\best.pt]   (default: latest best.pt)
-rem                                                   saves as export\model_1.onnx, model_2.onnx ...
-rem   run.bat convert [--calib datasets\mydata\images\train]   latest export\model_N.onnx -> export\npu_N (AI-G NPU model)
-rem                                                   first run downloads the NPU toolkit + Python 3.8 (~1 GB)
-rem   run.bat deploy [model-name]                     run.sh + board json + latest model + binary -> AI-G
-rem                                                   old AI-G models\ is kept as models.prev\<n>\ (never deleted)
-rem   run.bat deploy-model                            latest model_N.onnx + npu_N only -> AI-G (no build, no code)
+rem   no args -> menu, commands: see :usage at the bottom
 rem   set DRYRUN=1   -> deploy / deploy-model print ssh/scp commands only
 rem   D3-G gets code with git pull, so deploy does not send code to D3-G.
 rem   AI-G has no compiler: deploy builds the AI-G binary on D3-G (same aarch64 / glibc) from PUSHED code.
@@ -17,20 +8,21 @@ rem   On AI-G:  ~/TOPST-AI/TOPST/run.sh  (see run.sh for options)
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
-rem ---- board settings (never put passwords here) ----
+rem never put passwords here (key login is set up by: run.bat setup)
 set "BOARD_USER=topst"
 set "AIG_HOST=10.10.16.106"
 set "D3G_HOST=10.10.16.136"
 rem relative to the board user's home
 set "REMOTE_ROOT=TOPST-AI"
 
-rem ---- PyTorch CUDA build (used by setup when an NVIDIA GPU is found) ----
 rem check https://download.pytorch.org/whl/ for other CUDA versions (cu130, cu128 ...)
 set "TORCH_CUDA=cu132"
 
 set "EXPORT_DIR=export"
 set "DEFAULT_ONNX=%EXPORT_DIR%\model.onnx"
 set "DEFAULT_NPU=%EXPORT_DIR%\npu"
+rem AI-G models\<folder> that ai-g.json reads (ai-g-fire.json reads npu_fire)
+set "DEFAULT_DEPLOY_NAME=npu_construction"
 rem TOPST AI-G NPU Toolkit: redistribution not allowed, so it is downloaded, never committed (toolkit\ is gitignored)
 set "TOOLKIT_URL=https://topst-downloads.s3.ap-northeast-2.amazonaws.com/Education/Motrex/tc-nn-toolkit.zip"
 set "PY38_URL=https://www.python.org/ftp/python/3.8.10/python-3.8.10-embed-amd64.zip"
@@ -49,7 +41,6 @@ if "%DRYRUN%"=="1" set "RUN=echo [dry-run]"
 set "EMPTY=0"
 if "%~1"=="" goto :menu
 
-rem ---- command line: CMD + remaining args ----
 set "CMD=%~1"
 set "ARG1="
 set "ARGS="
@@ -67,22 +58,20 @@ if /i "%CMD%"=="train"   call :train   & goto :end
 if /i "%CMD%"=="export"  call :export  & goto :end
 if /i "%CMD%"=="convert" call :convert & goto :end
 if /i "%CMD%"=="deploy"  call :deploy & goto :end
+if /i "%CMD%"=="release" call :release & goto :end
 if /i "%CMD%"=="deploy-model" call :deploy_model & goto :end
 call :usage
 exit /b 2
 :end
 exit /b %errorlevel%
 
-rem ================= menu (double-click) =================
 :menu
 echo.
 echo ================ TOPST ================
 echo   1. setup        venv + libraries + SSH key
 echo   2. train
-echo   3. export       latest best.pt -^> export\model_N.onnx
-echo   4. convert      latest model_N.onnx -^> export\npu_N  ^(AI-G NPU^)
-echo   5. deploy       binary + selected NPU model + run.sh -^> AI-G
-echo   6. deploy-model latest model only -^> AI-G ^(no build^)
+echo   3. release      export + convert + deploy -^> AI-G
+echo   4. deploy-model selected NPU model only -^> AI-G ^(no build^)
 echo   0. exit
 echo =======================================
 set "SEL="
@@ -99,10 +88,8 @@ set "ARG1="
 if "%SEL%"=="0" exit /b 0
 if "%SEL%"=="1" (call :setup & goto :menu_done)
 if "%SEL%"=="2" (call :menu_train & goto :menu_done)
-if "%SEL%"=="3" (call :menu_export & goto :menu_done)
-if "%SEL%"=="4" (call :convert & goto :menu_done)
-if "%SEL%"=="5" (call :menu_deploy & goto :menu_done)
-if "%SEL%"=="6" (call :deploy_model & goto :menu_done)
+if "%SEL%"=="3" (call :menu_release & goto :menu_done)
+if "%SEL%"=="4" (call :menu_deploy_model & goto :menu_done)
 echo invalid: %SEL%
 goto :menu
 :menu_done
@@ -125,27 +112,25 @@ set ARGS=--data "%DATA%" --epochs %EP%
 call :train
 exit /b %errorlevel%
 
-:menu_export
+:menu_release
+set "EXPORT_ARGS="
 set "PT="
 set /p "PT=weights pt path [latest best.pt]: "
-if defined PT (
-    set "PT=%PT:"=%"
-    set ARGS=--weights "%PT%"
-) else (
-    set "ARGS="
-)
-call :export
+if defined PT set "PT=%PT:"=%"
+if defined PT set EXPORT_ARGS=--weights "%PT%"
+call :ask_deploy_name
+call :release
 exit /b %errorlevel%
 
-:menu_deploy
-set "DEPLOY_NAME="
-set /p "DEPLOY_NAME=AI-G NPU model folder [npu] (e.g. npu-fire): "
-if not defined DEPLOY_NAME set "DEPLOY_NAME=npu"
-call :validate_deploy_name || exit /b 1
-call :deploy
+:menu_deploy_model
+call :ask_deploy_name
+call :deploy_model
 exit /b %errorlevel%
 
-rem ================= setup =================
+:ask_deploy_name
+set /p "ARG1=AI-G NPU model folder [%DEFAULT_DEPLOY_NAME%] (e.g. npu_fire): "
+exit /b 0
+
 :setup
 if not exist "%VPY%" (
     echo === create .venv
@@ -155,22 +140,14 @@ if not exist "%VPY%" (
 call :torch_cuda || goto :setup_fail
 echo === install requirements
 "%VPY%" -m pip install -r requirements.txt || goto :setup_fail
-
-set "KEY=%USERPROFILE%\.ssh\id_ed25519"
-if not exist "%KEY%" (
-    echo === create SSH key
-    if not exist "%USERPROFILE%\.ssh" mkdir "%USERPROFILE%\.ssh"
-    ssh-keygen -q -t ed25519 -N "" -f "%KEY%" || goto :setup_fail
-)
-call :register %AIG_HOST%
-call :register %D3G_HOST%
+call :ssh_keys || goto :setup_fail
 echo [OK] setup done
 exit /b 0
 :setup_fail
 echo [FAIL] setup failed
 exit /b 1
 
-rem ---- :torch_cuda  (NVIDIA GPU -> CUDA torch before requirements, so pip keeps it) ----
+rem NVIDIA GPU -> CUDA torch before requirements, so pip keeps it
 :torch_cuda
 where nvidia-smi >nul 2>&1 || (
     echo === no NVIDIA GPU - CPU torch will be installed
@@ -185,7 +162,22 @@ rem --force-reinstall: replace a CPU build of the same version / --no-deps: deps
 "%VPY%" -m pip install --force-reinstall --no-deps torch torchvision --index-url https://download.pytorch.org/whl/%TORCH_CUDA%
 exit /b %errorlevel%
 
-rem ---- :register <host>  (skips if key already works; board offline -> warn only) ----
+rem without a registered key every ssh/scp asks the board password (deploy runs many of them),
+rem so commands that talk to the boards check once and register with a single password prompt
+:ssh_keys
+if defined KEYS_CHECKED exit /b 0
+if "%DRYRUN%"=="1" exit /b 0
+set "KEY=%USERPROFILE%\.ssh\id_ed25519"
+if not exist "%KEY%" (
+    echo === create SSH key
+    if not exist "%USERPROFILE%\.ssh" mkdir "%USERPROFILE%\.ssh"
+    ssh-keygen -q -t ed25519 -N "" -f "%KEY%" || exit /b 1
+)
+call :register %AIG_HOST%
+call :register %D3G_HOST%
+set "KEYS_CHECKED=1"
+exit /b 0
+
 :register
 ssh %SSH_OPTS% -o BatchMode=yes %BOARD_USER%@%1 exit >nul 2>&1 && (
     echo === %1 : SSH key already registered
@@ -196,7 +188,6 @@ type "%KEY%.pub" | ssh %SSH_OPTS% %BOARD_USER%@%1 "mkdir -p ~/.ssh && chmod 700 
 if errorlevel 1 echo [WARN] %1 : key not registered - board off or unreachable? run setup again later
 exit /b 0
 
-rem ================= train / export =================
 :train
 call :need_venv || exit /b 1
 "%VPY%" train.py %ARGS%
@@ -229,8 +220,25 @@ exit /b 0
 echo [FAIL] failed to move %DEFAULT_ONNX% to !OUT_ONNX!
 exit /b 1
 
-rem ================= convert (AI-G NPU) =================
+rem the folder name is checked first so a typo does not waste a long export/convert
+:release
+call :deploy_name || exit /b 1
+call :ssh_keys || exit /b 1
+echo ===== [1/3] export
+set "ARGS=%EXPORT_ARGS%"
+call :export || goto :release_fail
+echo ===== [2/3] convert
+set "ARGS="
+call :convert || goto :release_fail
+echo ===== [3/3] deploy -^> models/%DEPLOY_NAME%
+call :deploy || goto :release_fail
+exit /b 0
+:release_fail
+echo [FAIL] release stopped ^(re-run the failed step alone: export / convert / deploy^)
+exit /b 1
+
 :convert
+call :ssh_keys || exit /b 1
 call :toolkit || exit /b 1
 call :latest_file_path "%EXPORT_DIR%" "model_" ".onnx" "%DEFAULT_ONNX%" SRC_ONNX
 if not exist "!SRC_ONNX!" (
@@ -258,7 +266,7 @@ exit /b 0
 echo [FAIL] failed to move %DEFAULT_NPU% to !OUT_NPU!
 exit /b 1
 
-rem ---- :toolkit  NPU toolkit needs Python 3.8 + torch 1.12: separate embeddable Python, not .venv ----
+rem NPU toolkit needs Python 3.8 + torch 1.12: separate embeddable Python, not .venv
 :toolkit
 if not exist toolkit mkdir toolkit
 if exist "toolkit\tc-nn-toolkit\EnlightSDK" goto :toolkit_py
@@ -300,7 +308,6 @@ where "%VPY%" >nul 2>&1 && exit /b 0
 echo [FAIL] .venv not found. Run setup first
 exit /b 1
 
-rem ================= auto-numbering helpers =================
 rem :next_file_path <dir> <prefix> <ext> <outVar>
 :next_file_path
 set "_DIR=%~1"
@@ -379,18 +386,9 @@ if !_PREV! geq 1 (
 set "%_VAR%=%_RES%"
 exit /b 0
 
-rem ================= deploy =================
 :deploy
-rem "deploy" and "deploy ai-g" both go to AI-G
-if defined ARG1 (
-    if /i "%ARG1%"=="ai-g" (
-        if not defined DEPLOY_NAME set "DEPLOY_NAME=npu"
-    ) else (
-        set "DEPLOY_NAME=%ARG1%"
-    )
-)
-if not defined DEPLOY_NAME set "DEPLOY_NAME=npu"
-call :validate_deploy_name || exit /b 1
+call :deploy_name || exit /b 1
+call :ssh_keys || exit /b 1
 call :latest_file_path "%EXPORT_DIR%" "model_" ".onnx" "%DEFAULT_ONNX%" DEPLOY_ONNX
 call :latest_npu_dir "%EXPORT_DIR%" "npu_" "%DEFAULT_NPU%" DEPLOY_NPU
 call :aig_build || goto :deploy_fail
@@ -414,8 +412,10 @@ if exist "%PKG%" del "%PKG%"
 echo [FAIL] deploy failed
 exit /b 1
 
-rem ---- :validate_deploy_name  원격 모델 폴더 이름을 안전한 단일 경로로 제한 ----
-:validate_deploy_name
+rem rm -rf runs on models/<DEPLOY_NAME>: an empty or path-like name would delete more than one model
+:deploy_name
+set "DEPLOY_NAME=%ARG1%"
+if not defined DEPLOY_NAME set "DEPLOY_NAME=%DEFAULT_DEPLOY_NAME%"
 powershell.exe -NoProfile -Command "if ($env:DEPLOY_NAME -notmatch '^[A-Za-z0-9_-]+$') { exit 1 }" >nul 2>&1
 if errorlevel 1 (
     echo [FAIL] model folder name must contain only letters, numbers, _ or -
@@ -423,15 +423,16 @@ if errorlevel 1 (
 )
 exit /b 0
 
-rem ---- :deploy_model  models only (no D3-G build, no run.sh/board json/bin) ----
 :deploy_model
+call :deploy_name || exit /b 1
+call :ssh_keys || exit /b 1
 call :latest_file_path "%EXPORT_DIR%" "model_" ".onnx" "%DEFAULT_ONNX%" DEPLOY_ONNX
 call :latest_npu_dir "%EXPORT_DIR%" "npu_" "%DEFAULT_NPU%" DEPLOY_NPU
 if not exist "!DEPLOY_ONNX!" if not exist "!DEPLOY_NPU!\net.so" (
     echo [FAIL] no model to send. Run export / convert first
     exit /b 1
 )
-echo === ai-g (%AIG_HOST%) models only
+echo === ai-g (%AIG_HOST%) models only -^> models/%DEPLOY_NAME%
 call :send_models %AIG_HOST%
 if errorlevel 1 (
     echo [FAIL] deploy-model failed
@@ -440,13 +441,12 @@ if errorlevel 1 (
 echo [OK] deploy-model done ^(restart ./run.sh on AI-G to load the new model^)
 exit /b 0
 
-rem ---- :send <host> ----
 :send
 echo === ai-g (%1)
 %RUN% scp %SSH_OPTS% "%PKG%" %BOARD_USER%@%1:/tmp/topst-deploy.tgz || exit /b 1
-rem also remove what older deploys sent (sources unusable on AI-G)
+rem boards/ moved to TOPST/*.json: remove the old folder so run.sh does not see stale settings
 set "OLD=%REMOTE_ROOT%/TOPST"
-%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/Makefile %OLD%/README.md %OLD%/cpp %OLD%/python %OLD%/boards && mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %OLD%/bin" || exit /b 1
+%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/boards && mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %OLD%/bin" || exit /b 1
 echo   files -^> ~/%REMOTE_ROOT%/TOPST  ^(run.sh, *.json, samples^)
 rem -3: copy D3-G -> AI-G through this PC (the boards have no keys to each other)
 set "DIST=%BOARD_USER%@%D3G_HOST%:%REMOTE_ROOT%/TOPST/dist-aig"
@@ -456,7 +456,6 @@ echo   bin   -^> ~/%REMOTE_ROOT%/TOPST/bin  ^(run: ./run.sh^)
 call :send_models %1
 exit /b %errorlevel%
 
-rem ---- :send_models <host>  최신 ONNX + NPU 모델 -> AI-G models\<DEPLOY_NAME>\ ----
 :send_models
 set "OLD=%REMOTE_ROOT%/TOPST"
 set "MODEL_DIR=%OLD%/models/%DEPLOY_NAME%"
@@ -480,7 +479,6 @@ rem the AI-G has rebooted under load before: flush the copied files to disk
 %RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 sync
 exit /b 0
 
-rem ---- :aig_build  AI-G binary built on D3-G -> D3-G ~/TOPST-AI/TOPST/dist-aig ----
 :aig_build
 set "D3G=%BOARD_USER%@%D3G_HOST%"
 set "AIG=%BOARD_USER%@%AIG_HOST%"
@@ -496,13 +494,10 @@ echo === build AI-G binary on d3-g (%D3G_HOST%) - pushed code only (git pull)
 %RUN% ssh %SSH_OPTS% %D3G% "cd %REMOTE_ROOT% && git pull --ff-only && make -C TOPST build-aig" || exit /b 1
 exit /b 0
 
-rem ================= misc =================
 :usage
 echo usage: run.bat                       ^(menu^)
 echo        run.bat setup
 echo        run.bat train  --data datasets\mydata\data.yaml [options]
-echo        run.bat export [--weights runs\exp\weights\best.pt]
-echo        run.bat convert [--calib datasets\mydata\images\train]
-echo        run.bat deploy [model-folder]    ^(AI-G, default: npu; source: latest npu_N^)
-echo        run.bat deploy-model              ^(AI-G, models only^)
+echo        run.bat release [model-folder]       ^(export + convert + deploy -^> AI-G models\^<folder^>, default: %DEFAULT_DEPLOY_NAME%^)
+echo        run.bat deploy-model [model-folder]  ^(AI-G, models only^)
 exit /b 0
