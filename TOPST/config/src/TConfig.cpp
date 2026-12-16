@@ -33,10 +33,9 @@ TConfig LoadModelConfig(const nlohmann::json& j, const std::filesystem::path& ro
     TConfig c;
     try
     {
-        c.board = j.at("board").get<std::string>();
+        c.name = j.at("name").get<std::string>();
         c.mode = j.at("mode").get<std::string>();
         c.model = root / j.at("model").get<std::string>();
-        c.npuCluster = j.at("npu_cluster").get<int>();
         c.labels = j.at("labels").get<std::vector<std::string>>();
         c.alertLabels = j.value("alert_labels", c.alertLabels);
     }
@@ -48,10 +47,6 @@ TConfig LoadModelConfig(const nlohmann::json& j, const std::filesystem::path& ro
     if (c.mode.empty() || c.mode == "both" || c.mode == "off")
     {
         throw std::runtime_error("config 오류 (" + where + "): mode 는 both·off 가 아닌 이름이어야 함");
-    }
-    if (c.npuCluster != 0 && c.npuCluster != 1)
-    {
-        throw std::runtime_error("config 오류 (" + where + "): npu_cluster 는 0 또는 1");
     }
     return c;
 }
@@ -92,12 +87,12 @@ void TConfigManager::Load(const std::filesystem::path& root)
     {
         const std::string where = path.string() + " models[" + std::to_string(i) + "]";
         TConfig model = LoadModelConfig(modelItems[i], root, where);
-        // board 가 같으면 결과 토픽이 겹친다
+        // name 이 같으면 결과 토픽이 겹친다
         for (const TConfig& other : models)
         {
-            if (other.board == model.board)
+            if (other.name == model.name)
             {
-                throw std::runtime_error("config 오류 (" + where + "): board 가 겹침: " + model.board);
+                throw std::runtime_error("config 오류 (" + where + "): name 이 겹침: " + model.name);
             }
         }
         models.push_back(model);

@@ -2,22 +2,20 @@
   "broker": "10.10.16.136",
   "port": 1883,
   "frame_topic": "topst/+/frame",
-  "result_topic": "topst/{board}/result",
+  "result_topic": "topst/{name}/result",
   "mode_topic": "topst/inference/mode",
   "models": [
     {
-      "board": "ai-g",
+      "name": "ai-g",
       "mode": "construction",
       "model": "models/npu_construction",
-      "npu_cluster": 0,
       "labels": ["helmet", "no-helmet", "no-vest", "person", "vest"],
       "alert_labels": ["no-helmet", "no-vest"]
     },
     {
-      "board": "ai-g-fire",
+      "name": "ai-g-fire",
       "mode": "fire",
       "model": "models/npu_fire",
-      "npu_cluster": 1,
       "labels": ["fire", "smoke"],
       "alert_labels": ["fire", "smoke"]
     }

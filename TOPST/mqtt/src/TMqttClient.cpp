@@ -3,7 +3,7 @@
 #include <stdexcept>
 
 #include "TConfig.h"
-#include "TModelWorker.h"
+#include "TInferPool.h"
 
 #ifdef TOPST_WITH_MQTT
 #include <mosquitto.h>
@@ -29,7 +29,7 @@ constexpr unsigned int RECONNECT_MAX_S = 10;
 constexpr int QOS_AT_MOST_ONCE = 0;
 constexpr int CONTROL_QOS = 1;
 constexpr std::size_t MAX_PENDING_TOPICS = 16;
-const std::string BOARD_PLACEHOLDER = "{board}"; // config.json 의 result_topic 안에서 모델의 board 로 바뀐다
+const std::string NAME_PLACEHOLDER = "{name}"; // config.json 의 result_topic 안에서 모델의 name 으로 바뀐다
 const std::string CLIENT_ID = "topst-infer";
 constexpr std::chrono::milliseconds FRAME_WAIT{500}; // 종료 신호를 이 간격으로 확인
 constexpr std::chrono::seconds REPORT_INTERVAL{5};
@@ -160,14 +160,13 @@ nlohmann::json BuildDetections(const TConfig& cfg, const TTensor& det)
     return detections;
 }
 
-// {"board":..,"frame_topic":..,"labels":[..],"alert_labels":[..],"width":..,"height":..,"infer_ms":..,"detections":[...]}
-// det 는 TModelWorker 추론 결과 (박스는 원본 프레임 픽셀 기준)
+// {"frame_topic":..,"labels":[..],"alert_labels":[..],"width":..,"height":..,"infer_ms":..,"detections":[...]}
+// det 는 TInferPool 추론 결과 (박스는 원본 프레임 픽셀 기준)
 std::string ResultJson(const TConfig& cfg, const std::string& frameTopic, const cv::Mat& img, const TTensor& det,
                        const double inferMs)
 {
     const nlohmann::json detections = BuildDetections(cfg, det);
     const nlohmann::json result = {
-        {"board", cfg.board},
         {"frame_topic", frameTopic},
         {"labels", cfg.labels},
         {"alert_labels", cfg.alertLabels},
@@ -191,28 +190,29 @@ TMqttClient::TMqttClient()
 {
     const TMqttConfig& cfg = TConfigManager::Instance().Mqtt();
     const std::vector<TConfig>& modelCfgs = TConfigManager::Instance().Models();
-    if (modelCfgs.size() > 1 && cfg.resultTopic.find(BOARD_PLACEHOLDER) == std::string::npos)
+    if (modelCfgs.size() > 1 && cfg.resultTopic.find(NAME_PLACEHOLDER) == std::string::npos)
     {
-        throw std::runtime_error("모델이 여럿이면 result_topic 에 " + BOARD_PLACEHOLDER + " 가 있어야 함 (결과가 섞인다)");
+        throw std::runtime_error("모델이 여럿이면 result_topic 에 " + NAME_PLACEHOLDER + " 이 있어야 함 (결과가 섞인다)");
     }
-    // NPU 로드가 실패하면 브로커에 붙기 전에 끝낸다
     for (const TConfig& modelCfg : modelCfgs)
     {
         std::string resultTopic = cfg.resultTopic;
-        const size_t placeholder = resultTopic.find(BOARD_PLACEHOLDER);
+        const size_t placeholder = resultTopic.find(NAME_PLACEHOLDER);
         if (placeholder != std::string::npos)
         {
-            resultTopic.replace(placeholder, BOARD_PLACEHOLDER.size(), modelCfg.board);
+            resultTopic.replace(placeholder, NAME_PLACEHOLDER.size(), modelCfg.name);
         }
-        std::cerr << "[" << modelCfg.board << "] " << modelCfg.model.string() << " (" << modelCfg.mode << ", npu"
-                  << modelCfg.npuCluster << ") -> " << resultTopic << "\n";
-        TResultHandler onResult = [this, resultTopic](const TConfig& resultCfg, const std::string& frameTopic,
-                                                      const cv::Mat& img, const TTensor& det, const double inferMs)
-        {
-            Publish(resultTopic, ResultJson(resultCfg, frameTopic, img, det, inferMs));
-        };
-        workers.push_back(std::make_unique<TModelWorker>(modelCfg, std::move(onResult)));
+        std::cerr << "[" << modelCfg.name << "] " << modelCfg.model.string() << " (" << modelCfg.mode << ") -> "
+                  << resultTopic << "\n";
+        resultTopics.push_back(resultTopic);
     }
+    // NPU 로드가 실패하면 브로커에 붙기 전에 끝낸다
+    TResultHandler onResult = [this, &modelCfgs](const std::size_t modelIndex, const std::string& frameTopic,
+                                                 const cv::Mat& img, const TTensor& det, const double inferMs)
+    {
+        Publish(resultTopics[modelIndex], ResultJson(modelCfgs[modelIndex], frameTopic, img, det, inferMs));
+    };
+    pool = std::make_unique<TInferPool>(modelCfgs, std::move(onResult));
     topic = cfg.frameTopic;
     controlTopic = cfg.modeTopic;
     std::cerr << "[mqtt] " << cfg.broker << ":" << cfg.port << "  구독 " << topic << "  (제어: " << controlTopic
@@ -245,8 +245,8 @@ TMqttClient::TMqttClient()
 
 TMqttClient::~TMqttClient()
 {
-    // 작업 스레드가 Publish 로 client 를 쓰므로 먼저 멈춘다
-    workers.clear();
+    // 추론 스레드가 Publish 로 client 를 쓰므로 먼저 멈춘다
+    pool.reset();
     // disconnect 가 상태를 '끊는 중' 으로 바꿔야 재연결 중인 스레드도 끝난다
     mosquitto_disconnect(client.get());
     mosquitto_loop_stop(client.get(), false);
@@ -285,12 +285,9 @@ void TMqttClient::Run(const std::atomic<bool>& stopRequested)
         {
             DispatchFrame(frameTopic, jpg);
         }
-        for (const std::unique_ptr<TModelWorker>& worker : workers)
+        if (pool->Failed())
         {
-            if (worker->Failed())
-            {
-                throw std::runtime_error("[" + worker->Config().board + "] 추론 실패로 종료");
-            }
+            throw std::runtime_error("추론 실패로 종료");
         }
         if (std::chrono::steady_clock::now() - lastReport >= REPORT_INTERVAL)
         {
@@ -302,12 +299,13 @@ void TMqttClient::Run(const std::atomic<bool>& stopRequested)
 
 void TMqttClient::DispatchFrame(const std::string& frameTopic, const std::vector<uint8_t>& jpg)
 {
-    std::vector<TModelWorker*> enabled;
-    for (const std::unique_ptr<TModelWorker>& worker : workers)
+    const std::vector<TConfig>& modelCfgs = TConfigManager::Instance().Models();
+    std::vector<std::size_t> enabled;
+    for (std::size_t i = 0; i < modelCfgs.size(); ++i)
     {
-        if (ModelEnabled(worker->Config().mode, frameTopic))
+        if (ModelEnabled(modelCfgs[i].mode, frameTopic))
         {
-            enabled.push_back(worker.get());
+            enabled.push_back(i);
         }
     }
     if (enabled.empty())
@@ -321,20 +319,22 @@ void TMqttClient::DispatchFrame(const std::string& frameTopic, const std::vector
         std::cerr << "warn: JPEG 디코딩 실패 (" << frameTopic << ", " << jpg.size() << " bytes)\n";
         return;
     }
-    for (TModelWorker* worker : enabled)
+    for (const std::size_t modelIndex : enabled)
     {
-        worker->Submit(frameTopic, img);
+        pool->Submit(modelIndex, frameTopic, img);
     }
 }
 
 void TMqttClient::Report(const double seconds)
 {
     std::ostringstream line;
-    for (const std::unique_ptr<TModelWorker>& worker : workers)
+    const std::vector<TConfig>& modelCfgs = TConfigManager::Instance().Models();
+    const std::vector<TModelStats> allStats = pool->TakeStats();
+    for (std::size_t i = 0; i < allStats.size(); ++i)
     {
-        const TWorkerStats stats = worker->TakeStats();
+        const TModelStats& stats = allStats[i];
         const double avgMs = stats.frames ? stats.inferTotalMs / stats.frames : 0.0;
-        line << "[" << worker->Config().board << "] " << stats.frames / seconds << " fps, infer " << avgMs
+        line << "[" << modelCfgs[i].name << "] " << stats.frames / seconds << " fps, infer " << avgMs
              << " ms, drop " << stats.dropped << "  ";
     }
     line << "mqtt " << (IsConnected() ? "연결됨" : "끊김");

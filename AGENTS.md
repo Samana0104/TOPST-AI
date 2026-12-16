@@ -6,10 +6,10 @@
   ```
   Raspberry Pi (USB 웹캠) ──topst/<camera>/frame──▶ D3-G 브로커(mosquitto)
     AI-G 작업자 모델(ai-g) + 화재 모델(ai-g-fire) ◀── 모든 frame 토픽 구독
-    AI-G 결과 ──topst/<board>/result──▶ D3-G 서버: 웹으로 영상·검출 박스 제공
+    AI-G 결과 ──topst/<name>/result──▶ D3-G 서버: 웹으로 영상·검출 박스 제공
   ```
 - 모든 연결은 D3-G 의 mosquitto 브로커(1883)를 거친다. Pi 는 JPEG 프레임을 publish, AI-G 와 D3-G 서버가 각각 subscribe.
-  AI-G 는 결과를 JSON 으로 `topst/<board>/result` 에 publish (`frame_topic`, `labels`, `alert_labels`, `width`, `height`, `infer_ms`,
+  AI-G 는 결과를 JSON 으로 `topst/<name>/result` 에 publish (`frame_topic`, `labels`, `alert_labels`, `width`, `height`, `infer_ms`,
   `detections[{cls, score, box}]`; 박스는 원본 프레임 픽셀 기준, cls 는 0 부터, 라벨은 `TOPST/config.json` 의 `models`). D3-G 서버는 `topst/+/result` 를 구독한다.
   AI-G 는 `topst/+/frame` 을 구독하고 D3-G 서버는 모든 프레임 토픽을 받아 카메라를 자동 추가한다.
   D3-G 웹의 작업자·화재 토글은 `topst/inference/mode` 로 두 모델의 추론을 제어하고 모든 프레임 토픽에 적용한다.
@@ -56,7 +56,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `Window/run.bat` | 학습 PC 진입점: `setup` / `train` / `export` / `convert`(NPU 변환) / `deploy`(AI-G 로 전송) / `release`(export+convert+deploy) / `deploy-model`(모델만 전송) (더블클릭 시 메뉴). 보드 IP·계정 설정 포함 | 자유 |
 | `Window/train.py`, `Window/export.py`, `Window/convert.py` | YOLO 학습, `best.pt` → `export/model.onnx` → `export/npu/` | 자유 |
 | `Window/datasets/`, `runs/`, `export/`, `.venv/`, `toolkit/` | 데이터셋, 학습 결과, 보드로 보낼 모델, 가상환경, NPU 툴킷 | 커밋하지 않는다 |
-| `TOPST/config.json` | AI-G 설정 하나: MQTT 브로커·토픽 + `models`(모델마다 board·mode·모델 폴더·npu_cluster·라벨) | 자유 |
+| `TOPST/config.json` | AI-G 설정 하나: MQTT 브로커·토픽 + `models`(모델마다 name·mode·모델 폴더·라벨) | 자유 |
 | `TOPST/` C++ | AI-G MQTT 상주 추론 (`topst [--root <dir>]`, 한 프로세스가 `models` 의 모델을 모두 돌린다. `main.cpp`, `CMakeLists.txt`, 모듈마다 `inc/` + `src/`: `config/ model/ mqtt/ npu/ process/`) | 자유 |
 | `TOPST/Makefile` | D3-G 용: `deps` / `build`(빌드 확인용, MQTT·NPU 없음) / `build-aig`(AI-G 용 빌드) | 자유 |
 | `TOPST/run.sh` | AI-G 용 실행 (`./run.sh`, `-h` 는 사용법). 모델 목록·토픽은 `config.json` | 자유 |

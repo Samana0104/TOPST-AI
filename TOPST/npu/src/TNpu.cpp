@@ -60,12 +60,12 @@ struct TBufCloser
 
 struct TNpu::TImpl
 {
-    explicit TImpl(const TConfig& cfg)
+    TImpl(const TConfig& cfg, const int cluster)
     {
-        npu.reset(npu_open(cfg.npuCluster));
+        npu.reset(npu_open(cluster));
         if (!npu)
         {
-            throw std::runtime_error("npu_open 실패: /dev/npu" + std::to_string(cfg.npuCluster));
+            throw std::runtime_error("npu_open 실패: /dev/npu" + std::to_string(cluster));
         }
 
         const std::string dir = cfg.model.string();
@@ -143,7 +143,7 @@ struct TNpu::TImpl
     enlight_objs_t objs{};
 };
 
-TNpu::TNpu(const TConfig& cfg) : impl(std::make_unique<TImpl>(cfg))
+TNpu::TNpu(const TConfig& cfg, const int cluster) : impl(std::make_unique<TImpl>(cfg, cluster))
 {
 }
 
@@ -173,7 +173,7 @@ struct TNpu::TImpl
 {
 };
 
-TNpu::TNpu(const TConfig& /*cfg*/)
+TNpu::TNpu(const TConfig& /*cfg*/, const int /*cluster*/)
 {
     throw std::runtime_error("NPU 미포함 빌드: AI-G 용은 make build-aig");
 }

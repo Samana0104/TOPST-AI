@@ -1,12 +1,12 @@
 # TOPST 추론 (AI-G NPU, 빌드는 D3-G)
 
-| 모델 | board (결과 토픽) | mode (토글) | NPU |
-|---|---|---|---|
-| 작업자 | `ai-g` | `construction` | npu0 |
-| 화재 | `ai-g-fire` | `fire` | npu1 |
+| 모델 | name (결과 토픽) | mode (토글) |
+|---|---|---|
+| 작업자 | `ai-g` | `construction` |
+| 화재 | `ai-g-fire` | `fire` |
 
 ```
-config.json  설정 하나: MQTT 브로커·구독·결과·모드 토픽 + models (모델마다 board·mode·모델 폴더·npu_cluster·라벨)
+config.json  설정 하나: MQTT 브로커·구독·결과·모드 토픽 + models (모델마다 name·mode·모델 폴더·라벨)
 models/    Window에서 scp로 받은 모델 (git 제외)
 main.cpp, CMakeLists.txt, config/ model/ mqtt/ npu/ process/   추론 프로그램 (C++)
 run.sh     AI-G 실행 (./run.sh, -h 는 사용법)
@@ -22,13 +22,13 @@ make build-aig  # AI-G 용 (보통 PC 의 run.bat deploy 가 부른다)
 ```
 
 ## 모델 설정을 바꿀 때
-`board` 는 결과 토픽(`topst/{board}/result`)과 결과 JSON 의 이름, `mode` 는 D3-G 토글에서 이 모델을 켜는 이름(`construction`, `fire`)이다.
+`name` 은 결과 토픽(`topst/{name}/result`)에 들어가는 이름(D3-G 는 토픽으로 모델을 구분한다), `mode` 는 D3-G 토글에서 이 모델을 켜는 이름(`construction`, `fire`)이다.
 모델을 더하려면 `config.json` 의 `models` 에 항목을 하나 더한다. 입력 크기는 NPU 모델에서 읽는다.
-`npu_cluster`(0, 1)는 모델이 쓸 NPU(`/dev/npu0`, `/dev/npu1`)다. 모델마다 다르게 두면 각자 작업 스레드에서 동시에 추론한다 (같으면 번갈아 쓴다).
+NPU 클러스터(`/dev/npu0`, `/dev/npu1`)마다 추론 스레드가 하나씩 있고, 각 클러스터에 모든 모델을 올린다. 비어 있는 클러스터가 대기 중인 (모델, 카메라) 작업을 가져가므로 한 모델만 켜져 있어도 두 NPU 가 모두 일한다.
 전처리는 학습(ultralytics YOLO)과 같은 letterbox(여백 114) + RGB 로 고정이다.
 
 ## 작업자·화재 모델 동시 실행
-AI-G에서 `./run.sh` 하나로 실행한다. 한 프로세스가 `models` 의 모델을 모두 NPU 에 올린 채 기본 토픽 `topst/+/frame`의 모든 JPEG 프레임을 구독한다. 프레임은 한 번 디코딩해 켜진 모델의 작업 스레드에 나눠 주고, 각 모델은 카메라마다 최신 프레임만 돌아가며 추론한다.
+AI-G에서 `./run.sh` 하나로 실행한다. 한 프로세스가 `models` 의 모델을 모두 NPU 에 올린 채 기본 토픽 `topst/+/frame`의 모든 JPEG 프레임을 구독한다. 프레임은 한 번 디코딩해 켜진 모델마다 작업 대기열에 넣는다. 대기열은 (모델, 카메라)마다 최신 프레임 하나만 두고, 비어 있는 NPU 클러스터가 순서대로 가져가 추론한다.
 
 ```sh
 ./run.sh

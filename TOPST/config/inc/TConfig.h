@@ -8,10 +8,9 @@ namespace KTopst
 // config.json 의 models 항목 하나 = 모델 하나 (json 키는 snake_case 그대로)
 struct TConfig
 {
-    std::string board; // 결과 토픽 {board} 와 결과 JSON 의 board
+    std::string name;  // 결과 토픽의 {name} 자리에 들어간다 (D3-G 는 토픽으로 모델을 구분한다)
     std::string mode;  // D3-G 토글에서 이 모델을 켜는 이름 ("construction", "fire"). 토글이 "both" 면 모두 켠다
-    std::filesystem::path model; // NPU 모델 폴더 (입력 크기는 모델에서 읽는다)
-    int npuCluster = 0;          // /dev/npu<n> (AI-G 는 0, 1). 모델마다 다르게 두면 동시에 추론한다
+    std::filesystem::path model; // NPU 모델 폴더 (입력 크기는 모델에서 읽는다). NPU 클러스터마다 모두 올린다
 
     // MQTT 결과에 실어 보내 D3-G 화면이 클래스 이름과 경고를 표시한다 (D3-G 에는 라벨 설정이 없다)
     std::vector<std::string> labels;      // 클래스 번호 순서 (data.yaml 과 같음)
@@ -23,7 +22,7 @@ struct TMqttConfig
     std::string broker;
     int port = 0;
     std::string frameTopic;  // 구독할 카메라 프레임 (+ = 모든 카메라)
-    std::string resultTopic; // {board} 는 보드 이름으로 바뀐다. D3-G 는 topst/+/result 를 구독
+    std::string resultTopic; // {name} 은 모델 name 으로 바뀐다. D3-G 는 topst/+/result 를 구독
     std::string modeTopic;   // D3-G 대시보드의 작업자·화재 토글
 };
 

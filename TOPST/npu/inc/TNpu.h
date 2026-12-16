@@ -15,8 +15,8 @@ namespace KTopst
 class TNpu final
 {
 public:
-    // cfg.model 폴더(net.so, npu_cmd.bin, quantized_network.bin)를 NPU 에 올린다. 실패하면 std::runtime_error
-    explicit TNpu(const TConfig& cfg);
+    // cfg.model 폴더(net.so, npu_cmd.bin, quantized_network.bin)를 /dev/npu<cluster> 에 올린다. 실패하면 std::runtime_error
+    TNpu(const TConfig& cfg, int cluster);
     ~TNpu();
     // 장치·네트워크 핸들을 들고 있어서 복사하지 않는다
     TNpu(const TNpu&) = delete;
