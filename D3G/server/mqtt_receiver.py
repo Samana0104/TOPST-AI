@@ -8,7 +8,7 @@ from typing import Any
 
 import paho.mqtt.client as mqtt
 
-
+ALERT_REFRESH_S = 0.5
 RECONNECT_MIN_S = 1
 RECONNECT_MAX_S = 10
 RATE_WINDOW_S = 5.0
@@ -43,6 +43,7 @@ class CameraState:
     frame_times: deque[float] = field(default_factory=deque)
     result_times: deque[float] = field(default_factory=deque)
     fire_result_times: deque[float] = field(default_factory=deque)
+    alert_sent_at: float | None = None
 
 
 def recent_rate(times: deque[float], now: float) -> float:
@@ -178,12 +179,28 @@ class MqttReceiver:
                 return False
             self._worker_enabled = worker_enabled
             self._fire_enabled = fire_enabled
-            for state in self._states.values():
+            for frame_topic, state in self._states.items():
                 if not worker_enabled:
                     state.result = None
                 if not fire_enabled:
                     state.fire_result = None
+                    self._update_alert(frame_topic, state, False, time.monotonic())
             return True
+
+    def _update_alert(self, frame_topic: str, state: CameraState, active: bool, now: float) -> None:
+        """상태 변화는 즉시 발행하고, 감지가 이어지면 부저의 만료 시간을 갱신한다."""
+        if state.alert_sent_at is None:
+            if not active:
+                return
+        elif active and now - state.alert_sent_at < ALERT_REFRESH_S:
+            return
+
+        event = {"type": "fire" if active else "clear", "detected_at": time.time()}
+        info = self._client.publish(f"{frame_topic}/alert", json.dumps(event), qos=1, retain=False)
+        if info.rc == mqtt.MQTT_ERR_SUCCESS:
+            state.alert_sent_at = now if active else None
+        else:
+            print(f"[mqtt] 화재 경고 발행 실패: {frame_topic}, rc={info.rc}")
 
     def _on_frame(self, client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
         # 전체를 구독하므로 영상이 아닌 메시지도 온다
@@ -252,14 +269,16 @@ class MqttReceiver:
             if state is None or not valid_result(result):
                 return
             if msg.topic == FIRE_RESULT_TOPIC:
-                if self._fire_enabled:
+                if self._fire_enabled and not getattr(msg, "retain", False):
                     state.fire_result = screen_result(result)
                     state.fire_results += 1
                     state.fire_result_at = now
                     state.fire_result_times.append(now)
                     recent_rate(state.fire_result_times, now)
-                    if has_alert(state.fire_result):
+                    active = has_alert(state.fire_result)
+                    if active:
                         state.fire_last_alert_at = time.time()
+                    self._update_alert(frame_topic, state, active, now)
                 return
             if self._worker_enabled:
                 record_result(state, result, now)
