@@ -11,12 +11,12 @@ if [ $# -eq 0 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
   ./run.sh ai-g-cpu <image>                   CPU(onnxruntime) 로 확인
   ./run.sh <board> <image> --dump             outputs/ 에 텐서 덤프
   ./run.sh mqtt [board] [frame-topic]          상주: 선택한 모델로 카메라 프레임 추론
-                                                브로커·토픽은 server.json (기본 topst/+/frame = 모든 카메라)
+                                                브로커·토픽은 config.json (기본 topst/+/frame = 모든 카메라)
   ./run.sh mqtt ai-g                           작업자 모델
   ./run.sh mqtt ai-g-fire                      화재 모델
   ./run.sh mqtt ai-g-fire topst/camera2/frame  특정 카메라 토픽만 구독
 모드 제어: D3-G 웹의 작업자/화재 토글 (두 모델 프로세스 모두 실행 필요)
-board: TOPST/*.json 의 이름 (ai-g, ai-g-cpu, ai-g-fire). server.json 은 MQTT 설정이라 제외
+board: TOPST/*.json 의 이름 (ai-g, ai-g-cpu, ai-g-fire). config.json 은 MQTT 설정이라 제외
 EOF
     exit 0
 fi
@@ -27,7 +27,7 @@ if [ "$1" = "mqtt" ]; then
         INDEX=0
         for CONFIG in "$ROOT"/*.json; do
             [ -f "$CONFIG" ] || continue
-            [ "${CONFIG##*/}" = server.json ] && continue
+            [ "${CONFIG##*/}" = config.json ] && continue
             INDEX=$((INDEX + 1))
             NAME=${CONFIG##*/}
             NAME=${NAME%.json}
@@ -44,7 +44,7 @@ if [ "$1" = "mqtt" ]; then
         INDEX=0
         for CONFIG in "$ROOT"/*.json; do
             [ -f "$CONFIG" ] || continue
-            [ "${CONFIG##*/}" = server.json ] && continue
+            [ "${CONFIG##*/}" = config.json ] && continue
             INDEX=$((INDEX + 1))
             if [ "$INDEX" -eq "$CHOICE" ]; then
                 BOARD=${CONFIG##*/}

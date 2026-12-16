@@ -29,8 +29,8 @@ struct TConfig
     std::vector<std::string> alertLabels; // 경고로 표시할 라벨
 };
 
-// <root>/server.json: MQTT 상주 모드 설정 (보드 설정 모두가 같은 브로커·토픽을 쓴다)
-struct TServerConfig
+// <root>/config.json: MQTT 상주 모드 설정 (보드 설정 모두가 같은 브로커·토픽을 쓴다)
+struct TMqttConfig
 {
     std::string broker;
     int port = 0;
@@ -40,5 +40,5 @@ struct TServerConfig
 };
 
 [[nodiscard]] TConfig LoadConfig(const std::filesystem::path& root, const std::string& board);
-[[nodiscard]] TServerConfig LoadServerConfig(const std::filesystem::path& root);
+[[nodiscard]] TMqttConfig LoadMqttConfig(const std::filesystem::path& root);
 } // namespace KTopst

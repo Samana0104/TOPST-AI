@@ -19,7 +19,7 @@ AI-G 결과는 결과 JSON 의 `frame_topic` 으로 해당 카메라 칸에 붙�
 - Raspberry Pi에서는 `make -C Client run`으로 실행한다 (토픽·장치는 `Client/config.json`). 카메라를 더 붙이려면 `Client/` 폴더에서 `.venv/bin/python main.py --camera /dev/video2 --topic topst/camera2/frame`처럼 장치와 다른 토픽을 지정해 하나 더 실행한다. USB를 뺐다 꽂을 때 장치 번호가 바뀌는 환경에서는 `/dev/v4l/by-id/` 아래의 고정 경로를 사용한다.
 - `Window/run.bat` 메뉴 3(`release`)은 AI-G 대상 폴더명을 묻고 export → convert → deploy 를 이어서 실행해, 새 `export\npu_N`을 해당 경로로 보낸다. `ai-g.json`은 `models/npu_construction/`을, `ai-g-fire.json`은 `models/npu_fire/`를 사용한다. 모델 폴더명과 MQTT 결과 토픽을 정하는 `board` 값은 별개다.
 - 두 모델을 배포할 때는 각 모델을 학습한 직후 각각 `run.bat release npu_construction`, `run.bat release npu_fire`를 실행한다. 중간 단계가 실패하면 `export` / `convert` / `deploy <폴더명>` 으로 그 단계만 다시 실행한다.
-- AI-G에서는 `./run.sh mqtt ai-g`와 `./run.sh mqtt ai-g-fire`를 각각 실행한다. 두 프로세스가 각 모델을 메모리에 유지하고 기본 구독 `topst/+/frame`으로 모든 카메라 프레임을 받는다. 카메라별 토픽만 쓰려면 세 번째 인자로 프레임 토픽을 지정한다. 브로커·토픽 기본값은 `TOPST/server.json` 이다.
+- AI-G에서는 `./run.sh mqtt ai-g`와 `./run.sh mqtt ai-g-fire`를 각각 실행한다. 두 프로세스가 각 모델을 메모리에 유지하고 기본 구독 `topst/+/frame`으로 모든 카메라 프레임을 받는다. 카메라별 토픽만 쓰려면 세 번째 인자로 프레임 토픽을 지정한다. 브로커·토픽 기본값은 `TOPST/config.json` 이다.
 - 웹의 `작업자`와 `화재` 토글은 해당 카메라에만 적용된다. 새 카메라는 기본적으로 두 모델을 모두 사용한다. 영상이 60초 넘게 끊겨 패널이 제거되면 개별 설정도 초기화된다. `POST /inference-mode`에서 `camera`에 영상 토픽을 지정하며, 생략하면 전체 카메라와 기본값을 함께 변경한다.
 - 두 결과 토픽의 JSON에는 입력 `frame_topic`이 포함되며, D3-G는 그 토픽에 해당하는 카메라 영상에 작업자·화재 결과를 함께 표시한다.
 - 감지 기록은 `fire`, `smoke`, `no-helmet`, `no-vest` 클래스에 대해 D3-G의 `D3G/data/events.sqlite3`와 `D3G/data/event_images/`에 저장된다. 대시보드에서 기록과 이미지를 확인하고 이미지 파일 저장을 켜거나 끌 수 있다. 이미지 저장을 꺼도 클래스·카메라·시간 기록은 유지된다.

@@ -58,23 +58,23 @@ TConfig LoadConfig(const std::filesystem::path& root, const std::string& board)
     return c;
 }
 
-TServerConfig LoadServerConfig(const std::filesystem::path& root)
+TMqttConfig LoadMqttConfig(const std::filesystem::path& root)
 {
-    const std::filesystem::path path = root / "server.json";
+    const std::filesystem::path path = root / "config.json";
     const nlohmann::json j = ReadJson(path);
-    TServerConfig s;
+    TMqttConfig m;
     try
     {
-        s.broker = j.at("broker").get<std::string>();
-        s.port = j.at("port").get<int>();
-        s.frameTopic = j.at("frame_topic").get<std::string>();
-        s.resultTopic = j.at("result_topic").get<std::string>();
-        s.modeTopic = j.at("mode_topic").get<std::string>();
+        m.broker = j.at("broker").get<std::string>();
+        m.port = j.at("port").get<int>();
+        m.frameTopic = j.at("frame_topic").get<std::string>();
+        m.resultTopic = j.at("result_topic").get<std::string>();
+        m.modeTopic = j.at("mode_topic").get<std::string>();
     }
     catch (const nlohmann::json::exception& e)
     {
         throw std::runtime_error("config 오류 (" + path.string() + "): " + e.what());
     }
-    return s;
+    return m;
 }
 } // namespace KTopst
