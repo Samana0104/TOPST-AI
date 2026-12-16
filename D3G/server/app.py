@@ -21,8 +21,10 @@ from .mqtt_receiver import INFERENCE_MODE_TOPIC, MqttReceiver
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.json"
 DASHBOARD_HTML = Path(__file__).with_name("dashboard.html")
 STREAM_POLL_S = 0.02
+STATUS_INTERVAL_S = 0.5
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 event_store = EventStore(DATA_DIR / "events.sqlite3", DATA_DIR / "event_images")
+subscribers: set[asyncio.Event] = set()
 
 
 try:
@@ -38,9 +40,15 @@ receiver = MqttReceiver(
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     event_store.initialize()
-    receiver.start()
+    loop = asyncio.get_running_loop()
+    receiver.start(lambda: loop.call_soon_threadsafe(notify_camera_subscribers))
     yield
     receiver.stop()
+
+
+def notify_camera_subscribers() -> None:
+    for subscriber in tuple(subscribers):
+        subscriber.set()
 
 
 app = FastAPI(title="TOPST D3-G Server", lifespan=lifespan)
