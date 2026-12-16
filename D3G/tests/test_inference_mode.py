@@ -22,6 +22,57 @@ class InferenceModeTests(unittest.TestCase):
     def send_frame(self, topic: str) -> None:
         self.receiver._on_frame(self.client, None, SimpleNamespace(topic=topic, payload=JPEG))
 
+    def test_camera_modes_are_independent_and_republished(self) -> None:
+        first, second = "topst/camera/frame", "topst/camera2/frame"
+        self.send_frame(first)
+        self.send_frame(second)
+        self.receiver.set_inference_mode(True, False, first)
+        self.receiver.set_inference_mode(False, True, second)
+        self.send_frame("topst/camera3/frame")
+        self.receiver._on_connect(self.client, None, None, SimpleNamespace(is_failure=False), None)
+        self.assertEqual(json.loads(self.client.publish.call_args.args[1]), {
+            "default": "both", "cameras": {first: "construction", second: "fire"},
+        })
+        cameras = self.receiver.dashboard()["cameras"]
+        self.assertFalse(cameras[first]["fire_enabled"])
+        self.assertFalse(cameras[second]["worker_enabled"])
+        self.assertTrue(cameras["topst/camera3/frame"]["worker_enabled"])
+        self.assertTrue(cameras["topst/camera3/frame"]["fire_enabled"])
+        self.receiver.set_inference_mode(False, False)
+        for camera in self.receiver.dashboard()["cameras"].values():
+            self.assertFalse(camera["worker_enabled"] or camera["fire_enabled"])
+
+    def test_fire_disable_clears_only_target_and_ignores_late_results(self) -> None:
+        first, second = "topst/camera/frame", "topst/camera2/frame"
+        for topic in (first, second):
+            self.send_frame(topic)
+            result = {
+                "frame_topic": topic, "width": 10, "height": 10, "infer_ms": 1,
+                "labels": ["fire"], "alert_labels": ["fire"],
+                "detections": [{"cls": 0, "score": 0.9, "box": [1, 2, 3, 4]}],
+            }
+            msg = SimpleNamespace(topic=mqtt_receiver.FIRE_RESULT_TOPIC, payload=json.dumps(result).encode())
+            self.receiver._on_result_message(self.client, None, msg)
+        self.receiver.set_inference_mode(True, False, second)
+        self.receiver._on_result_message(self.client, None, msg)
+        topic, payload = self.client.publish.call_args.args
+        self.assertEqual(topic, f"{second}/alert")
+        self.assertEqual(json.loads(payload)["type"], "clear")
+        cameras = self.receiver.dashboard()["cameras"]
+        self.assertTrue(cameras[first]["fire_result_live"])
+        self.assertIsNone(cameras[second]["fire_result"])
+        self.assertEqual(cameras[second]["fire_results"], 1)
+
+    def test_unknown_camera_and_publish_failure_do_not_change_modes(self) -> None:
+        self.send_frame("a/frame")
+        with self.assertRaises(KeyError):
+            self.receiver.set_inference_mode(False, False, "missing")
+        self.client.publish.assert_not_called()
+        self.client.publish.return_value = SimpleNamespace(rc=mqtt_receiver.mqtt.MQTT_ERR_NO_CONN)
+        self.assertFalse(self.receiver.set_inference_mode(False, False, "a/frame"))
+        camera = self.receiver.dashboard()["cameras"]["a/frame"]
+        self.assertTrue(camera["worker_enabled"] and camera["fire_enabled"])
+
     def test_mode_change_is_published_and_reported(self) -> None:
         self.assertTrue(self.receiver.set_inference_mode(False, True))
         self.client.publish.assert_called_once_with(
@@ -126,8 +177,10 @@ class InferenceModeTests(unittest.TestCase):
         self.assertEqual(list(self.receiver.dashboard()["cameras"]), ["a/frame"])
         self.assertEqual(self.receiver.dashboard()["cameras"]["a/frame"]["results"], 1)
 
+        self.receiver.set_inference_mode(False, False, "a/frame")
         self.receiver._states["a/frame"].frame_at -= mqtt_receiver.CAMERA_TTL_S + 1
         self.assertEqual(self.receiver.dashboard()["cameras"], {})
+        self.client.publish.assert_called_with("topst/inference/mode", b"both", qos=1, retain=True)
 
 
 if __name__ == "__main__":

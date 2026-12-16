@@ -20,7 +20,7 @@ AI-G 결과는 결과 JSON 의 `frame_topic` 으로 해당 카메라 칸에 붙�
 - `Window/run.bat` 메뉴 3(`release`)은 AI-G 대상 폴더명을 묻고 export → convert → deploy 를 이어서 실행해, 새 `export\npu_N`을 해당 경로로 보낸다. `ai-g.json`은 `models/npu_construction/`을, `ai-g-fire.json`은 `models/npu_fire/`를 사용한다. 모델 폴더명과 MQTT 결과 토픽을 정하는 `board` 값은 별개다.
 - 두 모델을 배포할 때는 각 모델을 학습한 직후 각각 `run.bat release npu_construction`, `run.bat release npu_fire`를 실행한다. 중간 단계가 실패하면 `export` / `convert` / `deploy <폴더명>` 으로 그 단계만 다시 실행한다.
 - AI-G에서는 `./run.sh mqtt ai-g`와 `./run.sh mqtt ai-g-fire`를 각각 실행한다. 두 프로세스가 각 모델을 메모리에 유지하고 기본 구독 `topst/+/frame`으로 모든 카메라 프레임을 받는다. 카메라별 토픽만 쓰려면 세 번째 인자로 프레임 토픽을 지정한다.
-- 웹의 `작업자`와 `화재` 토글은 전체 카메라에 적용된다. 둘 다 켜면 두 모델이 모두 추론하고, 둘 다 끄면 두 모델은 로드된 채 추론을 멈춘다. 제어 상태는 `topst/inference/mode`에 retained MQTT 메시지로 전달된다.
+- 웹의 `작업자`와 `화재` 토글은 해당 카메라에만 적용된다. 새 카메라는 기본적으로 두 모델을 모두 사용한다. 영상이 60초 넘게 끊겨 패널이 제거되면 개별 설정도 초기화된다. `POST /inference-mode`에서 `camera`에 영상 토픽을 지정하며, 생략하면 전체 카메라와 기본값을 함께 변경한다.
 - 두 결과 토픽의 JSON에는 입력 `frame_topic`이 포함되며, D3-G는 그 토픽에 해당하는 카메라 영상에 작업자·화재 결과를 함께 표시한다.
 - 공통 결과의 클래스 번호는 `0=helmet`, `1=vest`, `2=person`, `3=fire`, `4=smoke`다. 라벨과 경고 라벨은 `TOPST/ai-g.json`, `ai-g-fire.json` 의 `labels`, `alert_labels` 에 있고 AI-G 가 결과에 실어 보낸다. 모델 순서가 다르면 이 값을 고쳐 `run.bat deploy` 한다.
 - 화재 모델의 클래스 번호는 `0=Fire`, `1=Smoke`다. 화재 모델 결과도 해당 프레임 토픽의 카메라에 표시된다.

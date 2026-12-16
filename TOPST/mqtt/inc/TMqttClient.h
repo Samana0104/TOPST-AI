@@ -34,8 +34,7 @@ public:
     // timeout 안에 새 메시지가 오면 payload 로 옮기고 true
     [[nodiscard]] bool WaitMessage(std::string& topic, std::vector<uint8_t>& payload,
                                    std::chrono::milliseconds timeout);
-    // 새 추론 모드가 있으면 mode 에 넣고 true
-    [[nodiscard]] bool TakeControlUpdate(std::string& mode);
+    [[nodiscard]] std::string ModeFor(const std::string& frameTopic) const;
     // 연결이 끊겨 있으면 보내지 않고 false (실시간 결과라 쌓아 두지 않는다)
     bool Publish(const std::string& topicName, const std::string& payload);
     [[nodiscard]] bool IsConnected() const;
@@ -53,7 +52,7 @@ private:
     std::map<std::string, std::vector<uint8_t>> pendingMessages;
     std::deque<std::string> pendingTopics;
     std::string controlMode = "both";
-    bool hasControlUpdate = false;
+    std::map<std::string, std::string> cameraModes;
     bool connected = false;
     bool warnedTopicLimit = false;
 };

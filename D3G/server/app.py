@@ -5,6 +5,7 @@
     http://<D3-G IP>:8000/docs     API 문서
 """
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,6 +20,7 @@ from .mqtt_receiver import INFERENCE_MODE_TOPIC, MqttReceiver
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.json"
 DASHBOARD_HTML = Path(__file__).with_name("dashboard.html")
 STREAM_POLL_S = 0.02
+STATUS_INTERVAL_S = 1.0
 
 
 try:
@@ -26,13 +28,23 @@ try:
 except RuntimeError as err:
     raise SystemExit(str(err)) from err   # 설정 오류는 traceback 없이 이유만 보여 주고 종료
 receiver = MqttReceiver(config.mqtt.broker, config.mqtt.port, config.mqtt.result_topic, INFERENCE_MODE_TOPIC)
+subscribers: set[asyncio.Event] = set()
+
+
+def notify_subscribers() -> None:
+    for updated in subscribers:
+        updated.set()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    receiver.start()
-    yield
-    receiver.stop()
+    loop = asyncio.get_running_loop()
+    # MQTT 콜백은 별도 스레드에서 호출되므로 구독자 갱신은 서버 루프에서 처리한다.
+    receiver.start(lambda: loop.call_soon_threadsafe(notify_subscribers))
+    try:
+        yield
+    finally:
+        receiver.stop()
 
 
 app = FastAPI(title="TOPST D3-G Server", lifespan=lifespan)
@@ -48,9 +60,42 @@ def cameras() -> dict:
     return receiver.dashboard()
 
 
+async def camera_events() -> AsyncIterator[str]:
+    updated = asyncio.Event()
+    subscribers.add(updated)
+    try:
+        while True:
+            # 느린 연결에는 쌓인 알림을 합쳐 최신 상태만 보낸다.
+            updated.clear()
+            data = json.dumps(receiver.dashboard(), ensure_ascii=False, separators=(",", ":"))
+            yield f"data: {data}\n\n"
+            try:
+                await asyncio.wait_for(updated.wait(), timeout=STATUS_INTERVAL_S)
+            except asyncio.TimeoutError:
+                # 추론이 멈춰도 수신률, 경과 시간, 연결 끊김을 갱신한다.
+                pass
+    finally:
+        subscribers.discard(updated)
+
+
+@app.get("/cameras/events")
+async def stream_camera_events() -> StreamingResponse:
+    return StreamingResponse(
+        camera_events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @app.post("/inference-mode")
-def set_inference_mode(worker_enabled: bool = Body(), fire_enabled: bool = Body()) -> dict:
-    if not receiver.set_inference_mode(worker_enabled, fire_enabled):
+def set_inference_mode(
+    worker_enabled: bool = Body(), fire_enabled: bool = Body(), camera: str | None = Body(default=None),
+) -> dict:
+    try:
+        success = receiver.set_inference_mode(worker_enabled, fire_enabled, camera)
+    except KeyError:
+        raise HTTPException(404, "등록된 카메라가 아님") from None
+    if not success:
         raise HTTPException(503, "MQTT 브로커에 연결되지 않아 추론 모드를 변경하지 못함")
     return {"worker_enabled": worker_enabled, "fire_enabled": fire_enabled}
 

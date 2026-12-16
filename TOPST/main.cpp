@@ -115,7 +115,6 @@ int ServeMqtt(const KTopst::TConfig& cfg, const std::string& host, const int por
     std::cerr << "[" << cfg.board << "] mqtt://" << host << ":" << port << "  " << frameTopic << " -> "
               << resultTopic << "  (제어: " << INFERENCE_MODE_TOPIC << ", Ctrl+C 로 종료)\n";
 
-    std::string mode = "both";
     std::vector<uint8_t> jpg;
     std::string sourceTopic;
     int frames = 0;
@@ -124,13 +123,7 @@ int ServeMqtt(const KTopst::TConfig& cfg, const std::string& host, const int por
     while (!stopRequested)
     {
         const bool hasFrame = mqtt.WaitMessage(sourceTopic, jpg, FRAME_WAIT);
-        std::string requestedMode = mode;
-        if (mqtt.TakeControlUpdate(requestedMode))
-        {
-            mode = requestedMode;
-            std::cerr << "[" << cfg.board << "] 추론 모드: " << mode << "\n";
-        }
-        if (hasFrame && ModelEnabled(cfg.board, mode))
+        if (hasFrame && ModelEnabled(cfg.board, mqtt.ModeFor(sourceTopic)))
         {
             const cv::Mat img = cv::imdecode(jpg, cv::IMREAD_COLOR);
             if (img.empty())

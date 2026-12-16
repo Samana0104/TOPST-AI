@@ -4,6 +4,7 @@
 
 #ifdef TOPST_WITH_MQTT
 #include <mosquitto.h>
+#include <nlohmann/json.hpp>
 
 #include <cstddef>
 #include <iostream>
@@ -17,7 +18,13 @@ constexpr int KEEPALIVE_S = 30;
 constexpr unsigned int RECONNECT_MIN_S = 1;
 constexpr unsigned int RECONNECT_MAX_S = 10;
 constexpr int QOS_AT_MOST_ONCE = 0;
+constexpr int CONTROL_QOS = 1;
 constexpr std::size_t MAX_PENDING_TOPICS = 16;
+
+bool ValidMode(const std::string& mode)
+{
+    return mode == "construction" || mode == "fire" || mode == "both" || mode == "off";
+}
 } // namespace
 
 void TMosquittoDeleter::operator()(mosquitto* client) const
@@ -84,16 +91,11 @@ bool TMqttClient::WaitMessage(std::string& topicName, std::vector<uint8_t>& payl
     return true;
 }
 
-bool TMqttClient::TakeControlUpdate(std::string& mode)
+std::string TMqttClient::ModeFor(const std::string& frameTopic) const
 {
     std::scoped_lock lock(mutex);
-    if (!hasControlUpdate)
-    {
-        return false;
-    }
-    mode = controlMode;
-    hasControlUpdate = false;
-    return true;
+    const auto mode = cameraModes.find(frameTopic);
+    return mode == cameraModes.end() ? controlMode : mode->second;
 }
 
 bool TMqttClient::Publish(const std::string& topicName, const std::string& payload)
@@ -122,19 +124,20 @@ void TMqttClient::OnConnect(mosquitto* client, void* self, const int rc)
         return;
     }
     // 재연결 때도 다시 구독해야 한다 (clean session)
-    const int subRc = mosquitto_subscribe(client, nullptr, owner->topic.c_str(), QOS_AT_MOST_ONCE);
-    if (subRc != MOSQ_ERR_SUCCESS)
-    {
-        std::cerr << "[mqtt] 구독 실패 " << owner->topic << " (" << mosquitto_strerror(subRc) << ")\n";
-    }
+    // 첫 프레임보다 먼저 브로커에 저장된 카메라별 모드를 받는다.
     if (!owner->controlTopic.empty())
     {
-        const int controlRc = mosquitto_subscribe(client, nullptr, owner->controlTopic.c_str(), QOS_AT_MOST_ONCE);
+        const int controlRc = mosquitto_subscribe(client, nullptr, owner->controlTopic.c_str(), CONTROL_QOS);
         if (controlRc != MOSQ_ERR_SUCCESS)
         {
             std::cerr << "[mqtt] 제어 토픽 구독 실패 " << owner->controlTopic << " ("
                       << mosquitto_strerror(controlRc) << ")\n";
         }
+    }
+    const int subRc = mosquitto_subscribe(client, nullptr, owner->topic.c_str(), QOS_AT_MOST_ONCE);
+    if (subRc != MOSQ_ERR_SUCCESS)
+    {
+        std::cerr << "[mqtt] 구독 실패 " << owner->topic << " (" << mosquitto_strerror(subRc) << ")\n";
     }
     std::scoped_lock lock(owner->mutex);
     owner->connected = true;
@@ -161,18 +164,37 @@ void TMqttClient::OnMessage(mosquitto* /*client*/, void* self, const mosquitto_m
     }
     if (!owner->controlTopic.empty() && msg->topic != nullptr && owner->controlTopic == msg->topic)
     {
-        const std::string mode(
+        std::string mode(
             reinterpret_cast<const char*>(data), static_cast<std::size_t>(msg->payloadlen));
-        if (mode != "construction" && mode != "fire" && mode != "both" && mode != "off")
+        std::map<std::string, std::string> modes;
+        // 기존 단일 모드 문자열도 허용한다. 전체 설정이 유효할 때만 교체한다.
+        if (!ValidMode(mode))
         {
-            std::cerr << "[mqtt] 잘못된 추론 모드 메시지\n";
-            return;
+            const nlohmann::json settings = nlohmann::json::parse(mode, nullptr, false);
+            if (!settings.contains("default") || !settings.at("default").is_string()
+                || !settings.contains("cameras") || !settings.at("cameras").is_object()
+                || settings.at("cameras").size() > MAX_PENDING_TOPICS)
+            {
+                std::cerr << "[mqtt] 잘못된 추론 모드 메시지\n";
+                return;
+            }
+            mode = settings.at("default").get<std::string>();
+            if (!ValidMode(mode))
+            {
+                return;
+            }
+            for (const auto& [name, value] : settings.at("cameras").items())
+            {
+                if (name.empty() || !value.is_string() || !ValidMode(value.get_ref<const std::string&>()))
+                {
+                    return;
+                }
+                modes.emplace(name, value.get<std::string>());
+            }
         }
-        {
-            std::scoped_lock lock(owner->mutex);
-            owner->controlMode = mode;
-            owner->hasControlUpdate = true;
-        }
+        std::scoped_lock lock(owner->mutex);
+        owner->controlMode = std::move(mode);
+        owner->cameraModes = std::move(modes);
         return;
     }
     if (msg->topic == nullptr)
@@ -230,9 +252,9 @@ bool TMqttClient::WaitMessage(std::string& /*topic*/, std::vector<uint8_t>& /*pa
     return false;
 }
 
-bool TMqttClient::TakeControlUpdate(std::string& /*mode*/)
+std::string TMqttClient::ModeFor(const std::string& /*frameTopic*/) const
 {
-    return false;
+    return controlMode;
 }
 
 bool TMqttClient::Publish(const std::string& /*topicName*/, const std::string& /*payload*/)
