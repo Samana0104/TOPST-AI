@@ -1,77 +1,46 @@
 #include "TConfig.h"
 
-#include <opencv2/core.hpp>
+#include <fstream>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 
 namespace KTopst
 {
-namespace
-{
-std::vector<std::string> ReadStrings(const cv::FileNode& node)
-{
-    std::vector<std::string> values;
-    for (const cv::FileNode item : node)
-    {
-        values.push_back(static_cast<std::string>(item));
-    }
-    return values;
-}
-} // namespace
-
 TConfig LoadConfig(const std::filesystem::path& root, const std::string& board)
 {
     const std::filesystem::path path = root / (board + ".json");
-    cv::FileStorage fs(path.string(), cv::FileStorage::READ | cv::FileStorage::FORMAT_JSON);
-    if (!fs.isOpened())
+    std::ifstream file(path);
+    if (!file)
     {
         throw std::runtime_error("config 열기 실패: " + path.string());
     }
 
     TConfig c;
-    c.board = static_cast<std::string>(fs["board"]);
-    c.backend = static_cast<std::string>(fs["backend"]);
-    c.model = root / static_cast<std::string>(fs["model"]);
-    if (!fs["num_threads"].empty())
+    try
     {
-        c.numThreads = static_cast<int>(fs["num_threads"]);
-    }
+        const nlohmann::json j = nlohmann::json::parse(file);
+        // 필수 값은 at() 으로 읽어서 빠지면 키 이름이 담긴 오류가 난다. 나머지는 없으면 TConfig 기본값
+        c.board = j.at("board").get<std::string>();
+        c.backend = j.at("backend").get<std::string>();
+        c.model = root / j.at("model").get<std::string>();
+        c.numThreads = j.value("num_threads", c.numThreads);
 
-    c.inputWidth = static_cast<int>(fs["input_width"]);
-    c.inputHeight = static_cast<int>(fs["input_height"]);
-    if (!fs["layout"].empty())
-    {
-        c.layout = static_cast<std::string>(fs["layout"]);
+        c.inputWidth = j.at("input_width").get<int>();
+        c.inputHeight = j.at("input_height").get<int>();
+        c.layout = j.value("layout", c.layout);
+        c.color = j.value("color", c.color);
+        c.letterbox = j.value("letterbox", 1) != 0; // json 에는 1 / 0 으로 적는다
+        c.padValue = j.value("pad_value", c.padValue);
+        c.scale = j.value("scale", c.scale);
+        c.mean = j.value("mean", c.mean);
+        c.std = j.value("std", c.std);
+        c.labels = j.value("labels", c.labels);
+        c.alertLabels = j.value("alert_labels", c.alertLabels);
     }
-    if (!fs["color"].empty())
+    catch (const nlohmann::json::exception& e)
     {
-        c.color = static_cast<std::string>(fs["color"]);
+        throw std::runtime_error("config 오류 (" + path.string() + "): " + e.what());
     }
-    if (!fs["letterbox"].empty())
-    {
-        c.letterbox = static_cast<int>(fs["letterbox"]) != 0;
-    }
-    if (!fs["pad_value"].empty())
-    {
-        c.padValue = static_cast<int>(fs["pad_value"]);
-    }
-    if (!fs["scale"].empty())
-    {
-        c.scale = static_cast<float>(static_cast<double>(fs["scale"]));
-    }
-    for (size_t i = 0; i < c.mean.size(); ++i)
-    {
-        const int idx = static_cast<int>(i);
-        if (!fs["mean"].empty())
-        {
-            c.mean[i] = static_cast<float>(static_cast<double>(fs["mean"][idx]));
-        }
-        if (!fs["std"].empty())
-        {
-            c.std[i] = static_cast<float>(static_cast<double>(fs["std"][idx]));
-        }
-    }
-    c.labels = ReadStrings(fs["labels"]);
-    c.alertLabels = ReadStrings(fs["alert_labels"]);
     return c;
 }
 } // namespace KTopst
