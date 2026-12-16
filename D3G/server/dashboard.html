@@ -66,7 +66,22 @@ h2 { font-size: 1.05rem; }
 .mode-buttons button[aria-pressed="true"]::before { background: currentColor; }
 [data-state="live"] { color: #7ee5ba; }
 [data-state="warning"] { color: #ffb080; }
-#alerts { margin: 16px 0; padding: 12px 16px; background: #402722; color: #ffd2bd; border-radius: 8px; }
+#alerts {
+  margin: 16px 0;
+  padding: 12px 16px;
+  height: 48px;
+  border-radius: 8px;
+  background: #1b302b;
+  color: #69e8ba;
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+#alerts.danger {
+  background: #402722;
+  color: #ffd2bd;
+}
 .cameras { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 20px; }
 .camera {
   display: flex;
@@ -123,7 +138,7 @@ dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
       <span class="connection" id="broker">MQTT 확인 중</span>
     </div>
   </header>
-  <div id="alerts" role="status" hidden></div>
+  <div id="alerts" role="status">감지 상태 확인 중</div>
   <div class="cameras" id="cameras"></div>
 </main>
 <template id="camera-panel">
@@ -467,8 +482,11 @@ function render(data) {
   }
   const alerts = document.querySelector("#alerts");
   const message = messages.join(" | ");
-  alerts.hidden = !message;
-  if (alerts.textContent !== message) alerts.textContent = message;
+  alerts.classList.toggle("danger", Boolean(message));
+  const text = message || "현재 표시할 위험 알림이 없습니다.";
+  if (alerts.textContent !== text) {
+    alerts.textContent = text;
+  }
 }
 
 function updateEventControls() {
