@@ -29,7 +29,6 @@ struct TConfig
     std::vector<std::string> alertLabels; // 경고로 표시할 라벨
 };
 
-// <root>/config.json: MQTT 상주 모드 설정 (보드 설정 모두가 같은 브로커·토픽을 쓴다)
 struct TMqttConfig
 {
     std::string broker;
@@ -39,6 +38,24 @@ struct TMqttConfig
     std::string modeTopic;   // D3-G 대시보드의 작업자·화재 토글
 };
 
-[[nodiscard]] TConfig LoadConfig(const std::filesystem::path& root, const std::string& board);
-[[nodiscard]] TMqttConfig LoadMqttConfig(const std::filesystem::path& root);
+class TConfigManager final
+{
+public:
+    [[nodiscard]] static TConfigManager& Instance();
+
+    void Load(const std::filesystem::path& root, const std::string& board);
+    [[nodiscard]] const TConfig& Board() const;
+    [[nodiscard]] const TMqttConfig& Mqtt() const;
+
+    TConfigManager(const TConfigManager&) = delete;
+    TConfigManager& operator=(const TConfigManager&) = delete;
+
+private:
+    TConfigManager() = default;
+    void RequireLoaded() const;
+
+    TConfig boardConfig;
+    TMqttConfig mqttConfig;
+    bool loaded = false;
+};
 } // namespace KTopst

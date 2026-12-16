@@ -15,18 +15,19 @@ nlohmann::json ReadJson(const std::filesystem::path& path)
     {
         throw std::runtime_error("config 열기 실패: " + path.string());
     }
+    nlohmann::json j;
     try
     {
-        return nlohmann::json::parse(file);
+        j = nlohmann::json::parse(file);
     }
     catch (const nlohmann::json::exception& e)
     {
         throw std::runtime_error("config 오류 (" + path.string() + "): " + e.what());
     }
+    return j;
 }
-} // namespace
 
-TConfig LoadConfig(const std::filesystem::path& root, const std::string& board)
+TConfig LoadBoardConfig(const std::filesystem::path& root, const std::string& board)
 {
     const std::filesystem::path path = root / (board + ".json");
     const nlohmann::json j = ReadJson(path);
@@ -76,5 +77,39 @@ TMqttConfig LoadMqttConfig(const std::filesystem::path& root)
         throw std::runtime_error("config 오류 (" + path.string() + "): " + e.what());
     }
     return m;
+}
+} // namespace
+
+TConfigManager& TConfigManager::Instance()
+{
+    static TConfigManager instance;
+    return instance;
+}
+
+void TConfigManager::Load(const std::filesystem::path& root, const std::string& board)
+{
+    boardConfig = LoadBoardConfig(root, board);
+    mqttConfig = LoadMqttConfig(root);
+    loaded = true;
+}
+
+const TConfig& TConfigManager::Board() const
+{
+    RequireLoaded();
+    return boardConfig;
+}
+
+const TMqttConfig& TConfigManager::Mqtt() const
+{
+    RequireLoaded();
+    return mqttConfig;
+}
+
+void TConfigManager::RequireLoaded() const
+{
+    if (!loaded)
+    {
+        throw std::runtime_error("TConfigManager::Load 전에 설정을 읽음");
+    }
 }
 } // namespace KTopst

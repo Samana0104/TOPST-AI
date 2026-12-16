@@ -34,9 +34,11 @@ void TMosquittoDeleter::operator()(mosquitto* client) const
     mosquitto_destroy(client);
 }
 
-TMqttClient::TMqttClient(const TMqttConfig& cfg, const std::string& clientId)
-    : topic(cfg.frameTopic), controlTopic(cfg.modeTopic)
+TMqttClient::TMqttClient(const std::string& clientId)
 {
+    const TMqttConfig& cfg = TConfigManager::Instance().Mqtt();
+    topic = cfg.frameTopic;
+    controlTopic = cfg.modeTopic;
     mosquitto_lib_init();
     client.reset(mosquitto_new(clientId.c_str(), true, this));
     if (!client)
@@ -239,7 +241,7 @@ void TMosquittoDeleter::operator()(mosquitto* /*client*/) const
 {
 }
 
-TMqttClient::TMqttClient(const TMqttConfig& /*cfg*/, const std::string& /*clientId*/)
+TMqttClient::TMqttClient(const std::string& /*clientId*/)
 {
     throw std::runtime_error("MQTT 미포함 빌드: AI-G 용은 make build-aig");
 }

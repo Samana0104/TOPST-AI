@@ -35,15 +35,15 @@ void OnStopSignal(int /*sig*/)
     stopRequested = true;
 }
 
-int Usage()
+void PrintUsage()
 {
     std::cerr << "usage: topst --board <name> [--root <TOPST dir>]   (MQTT 설정은 <root>/config.json)\n";
-    return EXIT_USAGE;
 }
 
 double ElapsedMs(const std::chrono::steady_clock::time_point start)
 {
-    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
+    return elapsed.count();
 }
 
 bool ModelEnabled(const std::string& board, const std::string& mode)
@@ -57,9 +57,10 @@ bool ModelEnabled(const std::string& board, const std::string& mode)
 
 // {"board":..,"frame_topic":..,"labels":[..],"alert_labels":[..],"width":..,"height":..,"infer_ms":..,"detections":[...]}
 // 박스는 원본(카메라) 이미지 픽셀 기준
-std::string ResultJson(const KTopst::TConfig& cfg, const std::string& frameTopic, const cv::Mat& img,
-                       const KTopst::TTensor& det, const double inferMs)
+std::string ResultJson(const std::string& frameTopic, const cv::Mat& img, const KTopst::TTensor& det,
+                       const double inferMs)
 {
+    const KTopst::TConfig& cfg = KTopst::TConfigManager::Instance().Board();
     const KTopst::TLetterbox lb = KTopst::ComputeLetterbox(img.cols, img.rows, cfg);
     nlohmann::json detections = nlohmann::json::array();
     const size_t count = det.data.size() / DETECTION_FIELDS;
@@ -83,11 +84,14 @@ std::string ResultJson(const KTopst::TConfig& cfg, const std::string& frameTopic
         {"detections", detections},
     };
     // NaN 은 null, 잘못된 UTF-8 은 대체 문자로 쓴다. 기본 설정은 예외를 던져 상주 루프가 멈춘다
-    return result.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    const std::string text = result.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    return text;
 }
 
-int ServeMqtt(const KTopst::TConfig& cfg, const KTopst::TMqttConfig& mqttCfg)
+void ServeMqtt()
 {
+    const KTopst::TConfig& cfg = KTopst::TConfigManager::Instance().Board();
+    const KTopst::TMqttConfig& mqttCfg = KTopst::TConfigManager::Instance().Mqtt();
     // shortcut: net.so(툴킷 후처리) 가 매 프레임 결과를 stdout 에 printf 한다. 툴킷 소스를 고치지 않으려고
     // 상주 모드에서는 stdout 을 버리고 우리 로그는 stderr 로 쓴다. 툴킷에서 로그를 끌 수 있게 되면 제거
     if (std::freopen("/dev/null", "w", stdout) == nullptr)
@@ -98,7 +102,7 @@ int ServeMqtt(const KTopst::TConfig& cfg, const KTopst::TMqttConfig& mqttCfg)
     std::signal(SIGTERM, OnStopSignal);
 
     const std::unique_ptr<KTopst::TBackend> backend = KTopst::CreateBackend(cfg);
-    KTopst::TMqttClient mqtt(mqttCfg, "topst-" + cfg.board);
+    KTopst::TMqttClient mqtt("topst-" + cfg.board);
     std::string resultTopic = mqttCfg.resultTopic;
     const size_t placeholder = resultTopic.find(BOARD_PLACEHOLDER);
     if (placeholder != std::string::npos)
@@ -132,7 +136,7 @@ int ServeMqtt(const KTopst::TConfig& cfg, const KTopst::TMqttConfig& mqttCfg)
             {
                 throw std::runtime_error("MQTT 모드는 detection 결과 {N, 6} 를 내는 백엔드(npu)만 지원");
             }
-            mqtt.Publish(resultTopic, ResultJson(cfg, sourceTopic, img, outputs[0], ms));
+            mqtt.Publish(resultTopic, ResultJson(sourceTopic, img, outputs[0], ms));
             ++frames;
             inferTotalMs += ms;
         }
@@ -149,7 +153,6 @@ int ServeMqtt(const KTopst::TConfig& cfg, const KTopst::TMqttConfig& mqttCfg)
         }
     }
     std::cerr << "[" << cfg.board << "] 종료\n";
-    return 0;
 }
 } // namespace
 
@@ -171,24 +174,25 @@ int main(int argc, char** argv)
         }
         else
         {
-            return Usage();
+            PrintUsage();
+            return EXIT_USAGE;
         }
     }
     if (board.empty())
     {
-        return Usage();
+        PrintUsage();
+        return EXIT_USAGE;
     }
 
     try
     {
-        // 두 설정은 main 이 끝날 때까지 살아 있다. ServeMqtt 와 TMqttClient 는 참조로 받아 쓴다
-        const KTopst::TConfig cfg = KTopst::LoadConfig(root, board);
-        const KTopst::TMqttConfig mqttCfg = KTopst::LoadMqttConfig(root);
-        return ServeMqtt(cfg, mqttCfg);
+        KTopst::TConfigManager::Instance().Load(root, board);
+        ServeMqtt();
     }
     catch (const std::exception& e)
     {
         std::cerr << "error: " << e.what() << "\n";
         return 1;
     }
+    return 0;
 }
