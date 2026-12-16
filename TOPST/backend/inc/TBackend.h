@@ -26,9 +26,8 @@ public:
     [[nodiscard]] virtual std::vector<TTensor> RunImage(const cv::Mat& image, const TConfig& cfg);
 };
 
-// backend: "cpu" -> onnxruntime (D3-G), "npu" -> NPU (AI-G)
+// backend: "npu" -> NPU (AI-G). 다른 값은 std::runtime_error
 [[nodiscard]] std::unique_ptr<TBackend> CreateBackend(const TConfig& cfg);
 
-[[nodiscard]] std::unique_ptr<TBackend> MakeCpuBackend(const TConfig& cfg);
 [[nodiscard]] std::unique_ptr<TBackend> MakeNpuBackend(const TConfig& cfg);
 } // namespace KTopst

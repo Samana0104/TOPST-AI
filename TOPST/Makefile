@@ -1,13 +1,8 @@
 # TOPST 보드 실행 (D3-G: Ubuntu. AI-G 는 make 가 없어서 대상 아님)
 #   make deps       처음 한 번: apt 패키지 (sudo)
-#   make build      C++ 빌드 확인용 (MQTT·NPU 없음, onnxruntime aarch64 자동 다운로드)
+#   make build      C++ 빌드 확인용 (MQTT·NPU 없음)
 #   make build-aig  AI-G 용 C++ 빌드 -> dist-aig/ (PC 의 run.bat deploy 가 부르고 AI-G 로 보낸다)
-#   make clean      빌드 산출물 삭제   (distclean: onnxruntime 등 third_party 까지)
-
-ORT_VERSION ?= 1.20.1
-ORT_NAME    := onnxruntime-linux-aarch64-$(ORT_VERSION)
-ORT_DIR     := third_party/$(ORT_NAME)
-ORT_URL     := https://github.com/microsoft/onnxruntime/releases/download/v$(ORT_VERSION)/$(ORT_NAME).tgz
+#   make clean      빌드 산출물 삭제   (distclean: 받은 외부 소스 third_party 까지)
 
 BUILD := build
 
@@ -21,10 +16,6 @@ deps:
 	sudo apt-get install -y make build-essential cmake pkg-config libopencv-dev curl
 
 # ---- C++ ----
-$(ORT_DIR):
-	mkdir -p third_party
-	curl -fL $(ORT_URL) | tar -xz -C third_party
-
 # 결과 JSON 작성 (헤더 하나). 컴파일 때 실행 파일에 들어가서 AI-G 에는 따로 보낼 것이 없다
 JSON_VERSION := 3.11.3
 JSON_DIR     := third_party/nlohmann-json-$(JSON_VERSION)
@@ -37,8 +28,8 @@ $(JSON_HDR):
 	curl -fL -o $@.tmp $(JSON_URL)
 	mv $@.tmp $@
 
-build: $(ORT_DIR) $(JSON_HDR)
-	cmake -S . -B $(BUILD) -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=$(abspath $(ORT_DIR)) -DNLOHMANN_JSON_INCLUDE_DIR=$(abspath $(JSON_DIR))
+build: $(JSON_HDR)
+	cmake -S . -B $(BUILD) -DCMAKE_BUILD_TYPE=Release -DNLOHMANN_JSON_INCLUDE_DIR=$(abspath $(JSON_DIR))
 	cmake --build $(BUILD) -j$$(nproc)
 
 # ---- AI-G 용 빌드 ----
@@ -79,16 +70,15 @@ $(MOSQ_LIB):
 		-DWITH_PLUGINS=OFF -DDOCUMENTATION=OFF
 	cmake --build $(MOSQ_SRC)/build --target libmosquitto_static -j$$(nproc)
 
-build-aig: $(ORT_DIR) $(JSON_HDR) $(AIG_CV_SRC) $(NPU_SRC) $(MOSQ_LIB)
+build-aig: $(JSON_HDR) $(AIG_CV_SRC) $(NPU_SRC) $(MOSQ_LIB)
 	@test -f $(AIG_LIBS)/libtcndnpu.so.1 || { echo "$(AIG_LIBS) 없음: PC 에서 run.bat deploy 로 실행"; exit 1; }
-	cmake -S . -B $(AIG_BUILD) -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=$(abspath $(ORT_DIR)) -DAIG_LIB_DIR=$(abspath $(AIG_LIBS)) -DAIG_OPENCV_SRC=$(abspath $(AIG_CV_SRC)) \
+	cmake -S . -B $(AIG_BUILD) -DCMAKE_BUILD_TYPE=Release -DAIG_LIB_DIR=$(abspath $(AIG_LIBS)) -DAIG_OPENCV_SRC=$(abspath $(AIG_CV_SRC)) \
 		-DTOPST_WITH_NPU=ON -DNPU_INCLUDE_DIR=$(abspath $(NPU_SRC))/lib/include \
 		-DTOPST_WITH_MQTT=ON -DMOSQUITTO_ROOT=$(abspath $(MOSQ_SRC)) -DNLOHMANN_JSON_INCLUDE_DIR=$(abspath $(JSON_DIR))
 	cmake --build $(AIG_BUILD) -j$$(nproc)
 	rm -rf $(AIG_DIST)
 	mkdir -p $(AIG_DIST)
 	cp $(AIG_BUILD)/topst $(AIG_DIST)/
-	cp -L $(ORT_DIR)/lib/libonnxruntime.so.1 $(AIG_DIST)/
 
 clean:
 	rm -rf $(BUILD) $(AIG_BUILD) $(AIG_DIST)

@@ -389,7 +389,6 @@ exit /b 0
 :deploy
 call :deploy_name || exit /b 1
 call :ssh_keys || exit /b 1
-call :latest_file_path "%EXPORT_DIR%" "model_" ".onnx" "%DEFAULT_ONNX%" DEPLOY_ONNX
 call :latest_npu_dir "%EXPORT_DIR%" "npu_" "%DEFAULT_NPU%" DEPLOY_NPU
 call :aig_build || goto :deploy_fail
 echo === pack run files (AI-G only runs bin/topst: no make, python or compiler there)
@@ -426,10 +425,9 @@ exit /b 0
 :deploy_model
 call :deploy_name || exit /b 1
 call :ssh_keys || exit /b 1
-call :latest_file_path "%EXPORT_DIR%" "model_" ".onnx" "%DEFAULT_ONNX%" DEPLOY_ONNX
 call :latest_npu_dir "%EXPORT_DIR%" "npu_" "%DEFAULT_NPU%" DEPLOY_NPU
-if not exist "!DEPLOY_ONNX!" if not exist "!DEPLOY_NPU!\net.so" (
-    echo [FAIL] no model to send. Run export / convert first
+if not exist "!DEPLOY_NPU!\net.so" (
+    echo [FAIL] no NPU model to send. Run convert first
     exit /b 1
 )
 echo === ai-g (%AIG_HOST%) models only -^> models/%DEPLOY_NAME%
@@ -444,13 +442,13 @@ exit /b 0
 :send
 echo === ai-g (%1)
 %RUN% scp %SSH_OPTS% "%PKG%" %BOARD_USER%@%1:/tmp/topst-deploy.tgz || exit /b 1
-rem remove files dropped from the repo (boards/, samples/, ai-g-cpu.json) so run.sh does not see stale settings
+rem remove files no longer deployed (boards/, samples/, ai-g-cpu.json, CPU backend's onnxruntime / model.onnx)
 set "OLD=%REMOTE_ROOT%/TOPST"
-%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/boards %OLD%/samples %OLD%/ai-g-cpu.json && mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %OLD%/bin" || exit /b 1
+%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/boards %OLD%/samples %OLD%/ai-g-cpu.json %OLD%/bin/libonnxruntime.so.1 %OLD%/models/model.onnx && mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %OLD%/bin" || exit /b 1
 echo   files -^> ~/%REMOTE_ROOT%/TOPST  ^(run.sh, *.json^)
 rem -3: copy D3-G -> AI-G through this PC (the boards have no keys to each other)
 set "DIST=%BOARD_USER%@%D3G_HOST%:%REMOTE_ROOT%/TOPST/dist-aig"
-%RUN% scp %SSH_OPTS% -3 %DIST%/topst %DIST%/libonnxruntime.so.1 %BOARD_USER%@%1:%REMOTE_ROOT%/TOPST/bin/ || exit /b 1
+%RUN% scp %SSH_OPTS% -3 %DIST%/topst %BOARD_USER%@%1:%REMOTE_ROOT%/TOPST/bin/ || exit /b 1
 %RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "chmod +x %REMOTE_ROOT%/TOPST/run.sh %REMOTE_ROOT%/TOPST/bin/topst" || exit /b 1
 echo   bin   -^> ~/%REMOTE_ROOT%/TOPST/bin  ^(run: ./run.sh^)
 call :send_models %1
@@ -462,12 +460,6 @@ set "MODEL_DIR=%OLD%/models/%DEPLOY_NAME%"
 rem back up old models\ into numbered models.prev\<n>\ so backups never overwrite each other
 %RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "if [ -d %OLD%/models ]; then mkdir -p %OLD%/models.prev && IDX=1 && while [ -e %OLD%/models.prev/$IDX ]; do IDX=$((IDX+1)); done && cp -a %OLD%/models %OLD%/models.prev/$IDX; fi && mkdir -p %OLD%/models" || exit /b 1
 echo   old models -^> ~/%OLD%/models.prev/^<n^>
-if exist "!DEPLOY_ONNX!" (
-    %RUN% scp %SSH_OPTS% "!DEPLOY_ONNX!" %BOARD_USER%@%1:%REMOTE_ROOT%/TOPST/models/model.onnx || exit /b 1
-    echo   model -^> ~/%REMOTE_ROOT%/TOPST/models/model.onnx ^(from !DEPLOY_ONNX!^)
-) else (
-    echo [WARN] !DEPLOY_ONNX! not found - model not sent ^(run export first^)
-)
 if exist "!DEPLOY_NPU!\net.so" (
     %RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %MODEL_DIR%" || exit /b 1
     %RUN% scp %SSH_OPTS% -r "!DEPLOY_NPU!" %BOARD_USER%@%1:%MODEL_DIR% || exit /b 1

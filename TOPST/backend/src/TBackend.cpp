@@ -13,14 +13,11 @@ std::vector<TTensor> TBackend::RunImage(const cv::Mat& image, const TConfig& cfg
 
 std::unique_ptr<TBackend> CreateBackend(const TConfig& cfg)
 {
-    if (cfg.backend == "cpu")
+    if (cfg.backend != "npu")
     {
-        return MakeCpuBackend(cfg);
+        throw std::runtime_error("지원하지 않는 backend: " + cfg.backend + " (npu 만 지원)");
     }
-    if (cfg.backend == "npu")
-    {
-        return MakeNpuBackend(cfg);
-    }
-    throw std::runtime_error("unknown backend: " + cfg.backend);
+    std::unique_ptr<TBackend> backend = MakeNpuBackend(cfg);
+    return backend;
 }
 } // namespace KTopst

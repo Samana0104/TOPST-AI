@@ -10,9 +10,8 @@ namespace KTopst
 struct TConfig
 {
     std::string board;
-    std::string backend; // "cpu" | "npu"
+    std::string backend; // "npu"
     std::filesystem::path model;
-    int numThreads = 1;
 
     int inputWidth = 0;
     int inputHeight = 0;

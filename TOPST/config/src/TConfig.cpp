@@ -38,7 +38,6 @@ TConfig LoadBoardConfig(const std::filesystem::path& root, const std::string& bo
         c.board = j.at("board").get<std::string>();
         c.backend = j.at("backend").get<std::string>();
         c.model = root / j.at("model").get<std::string>();
-        c.numThreads = j.value("num_threads", c.numThreads);
 
         c.inputWidth = j.at("input_width").get<int>();
         c.inputHeight = j.at("input_height").get<int>();

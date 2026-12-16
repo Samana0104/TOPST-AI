@@ -29,7 +29,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 
 | 위치 | OS | Python | C++ 컴파일러 | 비고 |
 | --- | --- | --- | --- | --- |
-| 학습 PC | Windows 11 | 3.14 | 없음 (OpenCV/onnxruntime C++ 없음) | `Window/` 실행 |
+| 학습 PC | Windows 11 | 3.14 | 없음 (C++ 빌드 불가) | `Window/` 실행 |
 | D3-G `10.10.16.136` | Ubuntu 22.04 aarch64 | **3.10** | g++ 11.4, cmake 3.22, make | `D3G/` 서버 + MQTT 브로커, git pull, OpenCV 4.5.4 |
 | AI-G `10.10.16.106` | Telechips Yocto 4.0 aarch64 | **없음** | **없음** | `TOPST/` NPU 추론, git·인터넷 없음 → scp 전송 |
 | Raspberry Pi | Pi OS | 3.11 | - | `Client/` 카메라 (USB 웹캠) |
@@ -39,7 +39,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 - AI-G 에서 돌릴 코드는 C++ 뿐이다. AI-G 에서 Python 확인은 할 수 없다.
   D3-G 와 aarch64·glibc 2.35·gcc 11 이 같아서 D3-G 에서 빌드해 보낸다. 단 OpenCV 는 AI-G 가 4.5.5(D3-G 4.5.4)이고
   `cv::Size` 등을 넘기는 ABI 가 달라서, AI-G 의 `.so` 와 4.5.5 헤더로 링크한다 (`make build-aig` 가 처리).
-- AI-G 에서 onnxruntime 을 4 스레드로 돌리면 segfault, 3 스레드 반복 실행 중 보드가 재부팅됐다. CPU 백엔드(`"backend": "cpu"`)는 코드만 남아 있고 MQTT 상주 추론은 NPU 만 지원한다.
+- 보드 추론은 NPU 만 쓴다 (`"backend": "npu"`). CPU 백엔드·onnxruntime 은 제거했다: AI-G 에서 onnxruntime 4 스레드는 segfault, 3 스레드 반복 실행 중 보드가 재부팅됐다.
 - AI-G 의 NPU 는 `libtcndnpu.so`, `/dev/npu0`, 모델은 폴더(`net.so`, `npu_cmd.bin`, `quantized_network.bin`).
   헤더는 공식 `topst-development/libtc-ndnpu` 를 `make build-aig` 가 받는다. 입력은 RGB HWC uint8 (`ai-g.json` 은 NHWC, scale 1).
   `/dev/npu*` 는 AI-G 의 udev 규칙(`/etc/udev/rules.d/60-npu.rules`)으로 video 그룹이 쓴다.
@@ -59,7 +59,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `TOPST/Makefile` | D3-G 용: `deps` / `build`(빌드 확인용, MQTT·NPU 없음) / `build-aig`(AI-G 용 빌드) | 자유 |
 | `TOPST/run.sh` | AI-G 용 실행 (`./run.sh <board>`, 인자 없으면 설정 선택, `-h` 는 사용법). 구독 토픽은 `config.json`. 두 모델을 각 프로세스로 실행한다 | 자유 |
 | `TOPST/bin/`, `dist-aig/`, `build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
-| `TOPST/models/`, `build/`, `third_party/` | 받은 모델, 빌드 산출물, onnxruntime 등 외부 소스 | 커밋하지 않는다 |
+| `TOPST/models/`, `build/`, `third_party/` | 받은 모델, 빌드 산출물, mosquitto·OpenCV 헤더 등 외부 소스 | 커밋하지 않는다 |
 | `Client/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, 설정 `config.json`, 라즈베리는 `make run`, 윈도우 PC 는 `run.bat` + 미리보기 창) | 자유 |
 | `D3G/` | 서버: MQTT 로 프레임·추론 결과 수신, 웹 제공(`/` 영상+박스, `/stream`, `/frame.jpg`), 최근 결과 조회(`/results/latest`). 설정 `config.json`(브로커, 결과 토픽), 카메라는 영상 토픽으로 자동 등록·제거. FastAPI, `make deps` / `make run` | 자유 |
 
@@ -101,13 +101,13 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 | 대상 | 규칙 | 예시 |
 | --- | --- | --- |
 | 네임스페이스 | `KTopst` 하나로 통합 (`main()` 만 밖) | `namespace KTopst { ... }` |
-| 클래스·구조체 | `T` + PascalCase | `TConfig`, `TTensor`, `TCpuBackend` |
+| 클래스·구조체 | `T` + PascalCase | `TConfig`, `TTensor`, `TNpuBackend` |
 | 함수·멤버 함수 | PascalCase | `LoadConfig()`, `Preprocess()`, `Run()` |
 | 변수·매개변수·멤버 변수 | camelCase (접미사 없음) | `inputWidth`, `padValue`, `session` |
 | 상수 | 대문자 + SNAKE_CASE | `DEFAULT_THREADS` |
-| 파일 | `T` + PascalCase, 클래스명과 맞춤 (클래스가 없으면 모듈 이름) | `TCpuBackend.cpp`, `TProcess.h` / `TProcess.cpp` |
+| 파일 | `T` + PascalCase, 클래스명과 맞춤 (클래스가 없으면 모듈 이름) | `TNpuBackend.cpp`, `TProcess.h` / `TProcess.cpp` |
 
-- 구현 전용 클래스·함수는 `.cpp` 안의 `KTopst` 속 익명 네임스페이스에 둔다. (`TCpuBackend.cpp` 의 `TCpuBackend`)
+- 구현 전용 클래스·함수는 `.cpp` 안의 `KTopst` 속 익명 네임스페이스에 둔다. (`TNpuBackend.cpp` 의 `TNpuBackend`)
 - 외부 C 헤더(`npu_api.h`)는 `extern "C"` 로 감싸 네임스페이스 밖에서 include 한다.
 - json 키는 snake_case 그대로다. (`input_width` ↔ C++ `inputWidth`)
 
@@ -138,7 +138,7 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 이 문서는 프로젝트용 요약 규칙이며 플러그인 설치나 훅·명령어 활성화를 의미하지 않는다.
 
 - 요구사항을 완전히 만족하는 가장 작은 변경을 선택한다. 요청하지 않은 기능, 미래용 옵션, 래퍼, 추상화 계층은 추가하지 않는다.
-- 기존 프로젝트 구현 → 표준 라이브러리 → 이미 쓰는 의존성(OpenCV, onnxruntime, ultralytics, FastAPI) → 필요한 최소 직접 구현 순서로 검토한다.
+- 기존 프로젝트 구현 → 표준 라이브러리 → 이미 쓰는 의존성(OpenCV, libmosquitto, nlohmann/json, ultralytics, FastAPI) → 필요한 최소 직접 구현 순서로 검토한다.
   몇 줄을 줄이려고 의존성을 추가하지 않는다. 특히 보드(AI-G)는 의존성을 늘리기 어렵다.
 - 줄 수보다 가독성과 정확성을 우선한다. 난해한 한 줄 표현, 템플릿·매크로·메타프로그래밍 남용, 의미 없는 축약을 피한다.
 - 변경 전에 호출부와 영향을 받는 코드를 검색한다.

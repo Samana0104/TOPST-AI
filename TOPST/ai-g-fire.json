@@ -2,7 +2,6 @@
   "board": "ai-g-fire",
   "backend": "npu",
   "model": "models/npu_fire",
-  "num_threads": 1,
   "input_width": 640,
   "input_height": 640,
   "layout": "NHWC",

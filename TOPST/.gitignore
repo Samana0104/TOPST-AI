@@ -1,4 +1,4 @@
-# ===== TOPST 보드 (AI-G: NPU / D3-G: CPU 추론) =====
+# ===== TOPST 보드 (AI-G: NPU 추론, D3-G: AI-G 용 빌드) =====
 
 # Window에서 scp로 받은 모델 파일 (폴더만 유지)
 models/*
