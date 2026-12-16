@@ -2,7 +2,7 @@
     "mqtt": {
         "broker": "10.10.16.136",
         "port": 1883,
-        "topic": "topst/camera/frame",
+        "name": "camera",
         "reconnect_min_s": 1,
         "reconnect_max_s": 10
     },

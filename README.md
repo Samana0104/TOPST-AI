@@ -16,7 +16,7 @@ AI-G 결과는 결과 JSON 의 `frame_topic` 으로 해당 카메라 칸에 붙�
 | 작업자 결과 토픽 | `topst/ai-g/result` | `topst/ai-g/result` |
 | 화재 결과 토픽 | `topst/ai-g-fire/result` | `topst/ai-g-fire/result` |
 
-- Raspberry Pi에서는 `make -C Client run`으로 실행한다 (토픽·장치는 `Client/config.json`). 카메라를 더 붙이려면 `Client/` 폴더에서 `.venv/bin/python main.py --camera /dev/video2 --topic topst/camera2/frame`처럼 장치와 다른 토픽을 지정해 하나 더 실행한다. USB를 뺐다 꽂을 때 장치 번호가 바뀌는 환경에서는 `/dev/v4l/by-id/` 아래의 고정 경로를 사용한다.
+- Raspberry Pi에서는 `make -C Client run`으로 실행한다 (카메라 이름·장치는 `Client/config.json`). 카메라 이름만 정하면 영상 토픽은 `topst/<이름>/frame` 으로 정해지고, D3-G 웹에 그 이름으로 칸이 생긴다. 카메라를 더 붙이려면 `Client/` 폴더에서 `make run NAME=camera2` 나 `.venv/bin/python main.py --camera /dev/video2 --name camera2`처럼 장치와 다른 이름을 지정해 하나 더 실행한다. USB를 뺐다 꽂을 때 장치 번호가 바뀌는 환경에서는 `/dev/v4l/by-id/` 아래의 고정 경로를 사용한다.
 - `Window/run.bat` 메뉴 3(`release`)은 AI-G 대상 폴더명을 묻고 export → convert → deploy 를 이어서 실행해, 새 `export\npu_N`을 해당 경로로 보낸다. `TOPST/config.json` 의 `models` 에서 작업자 모델은 `models/npu_construction/`을, 화재 모델은 `models/npu_fire/`를 사용한다. 모델 폴더명과 MQTT 결과 토픽을 정하는 `name` 값은 별개다.
 - 두 모델을 배포할 때는 각 모델을 학습한 직후 각각 `run.bat release npu_construction`, `run.bat release npu_fire`를 실행한다. 중간 단계가 실패하면 `export` / `convert` / `deploy <폴더명>` 으로 그 단계만 다시 실행한다.
 - AI-G에서는 `./run.sh` 하나만 실행한다. 한 프로세스가 `TOPST/config.json` 의 `models`(작업자 `ai-g`, 화재 `ai-g-fire`)를 모두 메모리에 올리고 기본 구독 `topst/+/frame`으로 모든 카메라 프레임을 받는다. 결과는 모델별 토픽(`topst/ai-g/result`, `topst/ai-g-fire/result`)으로 보낸다. 브로커·구독·결과 토픽도 `TOPST/config.json` 에서 바꾼다.
@@ -37,13 +37,13 @@ AI-G 결과는 결과 JSON 의 `frame_topic` 으로 해당 카메라 칸에 붙�
 ### 실행 (`Client/` 폴더 안에서 실행)
 윈도우 PC 는 `run.bat` 을 쓴다. 처음 실행할 때 `.venv` 를 만들고 패키지를 설치하며, 미리보기 창이 함께 뜬다.
 ```bat
-:: 메뉴: 1. web(웹캠) / 2. virtual(테스트 화면) 을 고르고 토픽 입력 (엔터면 config.json 값). 더블클릭도 같음
+:: 메뉴: 1. web(웹캠) / 2. virtual(테스트 화면) 을 고르고 카메라 이름 입력 (엔터면 config.json 값). 더블클릭도 같음
 .\run.bat
 
-:: config.json 의 토픽으로 테스트 화면
+:: config.json 의 카메라 이름으로 테스트 화면
 .\run.bat --camera-type virtual
 
-:: 다른 토픽으로 테스트 화면 (웹에 그 토픽 이름으로 칸이 하나 더 생긴다)
-.\run.bat --camera-type virtual --topic topst/camera2/frame
+:: 다른 이름으로 테스트 화면 (topst/camera2/frame 으로 보내고, 웹에 칸이 하나 더 생긴다)
+.\run.bat --camera-type virtual --name camera2
 ```
-카메라 여러 대를 동시에 보내려면 터미널마다 토픽을 다르게 해서 각각 실행한다.
+카메라 여러 대를 동시에 보내려면 터미널마다 이름을 다르게 해서 각각 실행한다.

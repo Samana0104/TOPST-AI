@@ -5,15 +5,29 @@ from enum import Enum
 from pathlib import Path
 
 JSON_INDENT = 4
+# 영상 토픽은 topst/<name>/frame. AI-G 와 D3-G 서버가 topst/+/frame 을 구독해 카메라를 자동으로 추가한다
+FRAME_TOPIC_PREFIX = "topst"
+FRAME_TOPIC_SUFFIX = "frame"
+# MQTT 토픽 구분자·와일드카드라 이름에 들어가면 토픽이 깨진다
+INVALID_NAME_CHARS = "/+#"
 
 
 @dataclass
 class MqttConfig:
     broker: str
     port: int
-    topic: str
+    name: str                        # 카메라 이름. 토픽 topst/<name>/frame 과 D3-G 웹의 카메라 칸이 된다
     reconnect_min_s: int
     reconnect_max_s: int
+
+    def __post_init__(self) -> None:
+        # replace() 로 실행 옵션을 넣을 때도 다시 검사된다
+        if not self.name.strip() or any(c in self.name for c in INVALID_NAME_CHARS):
+            raise ValueError(f"카메라 이름이 잘못됨: {self.name!r} (비어 있거나 / + # 포함)")
+
+    @property
+    def topic(self) -> str:
+        return f"{FRAME_TOPIC_PREFIX}/{self.name}/{FRAME_TOPIC_SUFFIX}"
 
 
 class CameraType(str, Enum):

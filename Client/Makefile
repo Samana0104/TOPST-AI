@@ -1,7 +1,7 @@
 # Raspberry Pi 카메라: USB 웹캠 → JPEG → MQTT → D3-G
 #   make install   가상환경(.venv) 생성 + 라이브러리 설치
 #   make run       카메라 전송 시작 (필요하면 install 먼저 자동 실행)
-#   make run TOPIC=<토픽>   그 토픽으로 보내기, 예: topst/camera2/frame (비우면 config.json 의 topic)
+#   make run NAME=<이름>   그 카메라 이름으로 보내기 (topst/<이름>/frame), 예: camera2 (비우면 config.json 의 name)
 #   make clean     가상환경/캐시 삭제
 # 브로커·카메라·fps 등 설정은 config.json
 
@@ -10,7 +10,7 @@ VENV   := .venv
 BIN    := $(VENV)/bin
 STAMP  := $(VENV)/.installed
 
-TOPIC ?=
+NAME ?=
 
 .PHONY: help install run clean
 
@@ -29,7 +29,7 @@ $(STAMP): requirements.txt | $(BIN)/python
 install: $(STAMP)
 
 run: $(STAMP)
-	$(BIN)/python main.py $(if $(TOPIC),--topic $(TOPIC))
+	$(BIN)/python main.py $(if $(NAME),--name $(NAME))
 
 clean:
 	rm -rf $(VENV)

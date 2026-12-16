@@ -40,7 +40,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--broker", default=cfg.mqtt.broker, help="MQTT 브로커 (D3-G)")
     ap.add_argument("--port", type=int, default=cfg.mqtt.port)
-    ap.add_argument("--topic", default=cfg.mqtt.topic)
+    ap.add_argument("--name", default=cfg.mqtt.name, help="카메라 이름. topst/<name>/frame 으로 보낸다")
     # 문자열로 받고, replace() 가 CameraConfig 를 다시 만들 때 CameraType 으로 바뀐다
     ap.add_argument("--camera-type", choices=[t.value for t in CameraType], default=cfg.camera.type.value,
                     help="web: 웹캠, virtual: 막대가 흘러가는 테스트 화면")
@@ -53,7 +53,10 @@ def main() -> None:
     args = ap.parse_args()
 
     # 실행 옵션은 이번 실행에만 쓰는 복사본에 반영한다 (슬라이더 저장 때 config.json 에 섞이지 않게)
-    mqtt_cfg = replace(cfg.mqtt, broker=args.broker, port=args.port, topic=args.topic)
+    try:
+        mqtt_cfg = replace(cfg.mqtt, broker=args.broker, port=args.port, name=args.name)
+    except ValueError as err:
+        sys.exit(str(err))
     camera_cfg = replace(cfg.camera, type=args.camera_type, source=args.camera, width=args.width, height=args.height)
     fps = args.fps
     quality = args.quality
