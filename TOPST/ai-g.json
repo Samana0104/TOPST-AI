@@ -15,6 +15,6 @@
   "mean": [0.0, 0.0, 0.0],
   "std": [1.0, 1.0, 1.0],
 
-  "labels": ["helmet", "vest", "person", "fire", "smoke"],
-  "alert_labels": ["fire", "smoke"]
+  "labels": ["helmet", "no-helmet", "no-vest", "person", "vest"],
+  "alert_labels": ["no-helmet", "no-vest"]
 }

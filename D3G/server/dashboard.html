@@ -138,7 +138,13 @@ dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
 <script>
 const POLL_MS = 250;
 const labels = new Map(Object.entries({
-  helmet: "안전모", vest: "안전조끼", person: "작업자", fire: "불꽃", smoke: "연기",
+  helmet: "안전모",
+  "no-helmet": "안전모 미착용",
+  vest: "안전조끼",
+  "no-vest": "안전조끼 미착용",
+  person: "작업자",
+  fire: "불꽃",
+  smoke: "연기",
 }));
 const cameraList = document.querySelector("#cameras");
 const panels = new Map();
