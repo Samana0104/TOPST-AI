@@ -6,12 +6,13 @@ D3-G에서 `make -C D3G run`을 실행하고 `http://10.10.16.136:8000/`을 연�
 카메라마다 영상·검출 박스, 영상 수신 FPS, 누적 프레임 수, 추론 결과 수신률, 최근 추론 시간과 마지막 수신 이후 경과 시간을 확인할 수 있다.
 수신률은 D3-G가 최근 5초 동안 받은 메시지 기준이다. 2초 넘게 영상이나 추론 결과가 오지 않으면 해당 상태를 표시한다.
 
-카메라는 서버에 미리 등록하지 않는다. 영상(JPEG)이 새 토픽으로 들어오면 그 토픽 이름으로 칸이 생기고, 60초 넘게 끊기면 사라진다 (최대 16개).
+카메라는 서버에 미리 등록하지 않는다. 카메라(`Client/`)에서는 이름만 정하고, 영상(JPEG)은 `topst/<이름>/frame` 으로 보내진다. 서버는 새 카메라가 들어오면 칸을 만들고, 60초 넘게 끊기면 지운다 (최대 16개).
 AI-G 결과는 결과 JSON 의 `frame_topic` 으로 해당 카메라 칸에 붙는다. 서버 설정(브로커, 결과 토픽)은 `D3G/config.json` 이다. 아래는 현재 쓰는 구성 예시다.
 
 | 항목 | Camera 1 | Camera 2 |
 | --- | --- | --- |
-| 영상 토픽 | `topst/camera/frame` | `topst/camera2/frame` |
+| 카메라 이름 (`name`) | `camera` | `camera2` |
+| 영상 토픽 (자동) | `topst/camera/frame` | `topst/camera2/frame` |
 | 기본 감시 | 작업자 인식 | 작업자 인식 |
 | 작업자 결과 토픽 | `topst/ai-g/result` | `topst/ai-g/result` |
 | 화재 결과 토픽 | `topst/ai-g-fire/result` | `topst/ai-g-fire/result` |

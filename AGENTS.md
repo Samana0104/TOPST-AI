@@ -4,7 +4,7 @@
 - 학습 PC(Windows)에서 YOLO 모델을 학습해 onnx 로 변환하고, AI-G 의 NPU 로 추론하는 프로젝트다.
 - 실행 구성:
   ```
-  Raspberry Pi (USB 웹캠) ──topst/<camera>/frame──▶ D3-G 브로커(mosquitto)
+  Raspberry Pi (USB 웹캠) ──topst/<name>/frame──▶ D3-G 브로커(mosquitto)
     AI-G 작업자 모델(ai-g) + 화재 모델(ai-g-fire) ◀── 모든 frame 토픽 구독
     AI-G 결과 ──topst/<name>/result──▶ D3-G 서버: 웹으로 영상·검출 박스 제공
   ```
@@ -62,7 +62,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `TOPST/run.sh` | AI-G 용 실행 (`./run.sh`, `-h` 는 사용법). 모델 목록·토픽은 `config.json` | 자유 |
 | `TOPST/bin/`, `dist-aig/`, `build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
 | `TOPST/models/`, `build/`, `third_party/` | 받은 모델, 빌드 산출물, mosquitto·OpenCV 헤더 등 외부 소스 | 커밋하지 않는다 |
-| `Client/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, 설정 `config.json`, 라즈베리는 `make run`, 윈도우 PC 는 `run.bat` + 미리보기 창) | 자유 |
+| `Client/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, 설정 `config.json`, 라즈베리는 `make run`, 윈도우 PC 는 `run.bat` + 미리보기 창). 카메라 이름(`name`, `--name`)만 정하면 토픽은 `topst/<name>/frame` | 자유 |
 | `D3G/` | 서버: MQTT 로 프레임·추론 결과 수신, 웹 제공(`/` 영상+박스, `/stream`, `/frame.jpg`), 최근 결과 조회(`/results/latest`). 설정 `config.json`(브로커, 결과 토픽), 카메라는 영상 토픽으로 자동 등록·제거. FastAPI, `make deps` / `make run` | 자유 |
 
 - C++ 모듈은 폴더 안에 `inc/`(헤더)와 `src/`(구현)를 둔다. (`process/inc/TProcess.h`, `process/src/TProcess.cpp`) `main.cpp` 는 `TOPST/` 최상위.
