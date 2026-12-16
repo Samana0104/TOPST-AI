@@ -22,7 +22,7 @@ AI-G 결과는 결과 JSON 의 `frame_topic` 으로 해당 카메라 칸에 붙�
 - AI-G에서는 `./run.sh mqtt ai-g`와 `./run.sh mqtt ai-g-fire`를 각각 실행한다. 두 프로세스가 각 모델을 메모리에 유지하고 기본 구독 `topst/+/frame`으로 모든 카메라 프레임을 받는다. 카메라별 토픽만 쓰려면 세 번째 인자로 프레임 토픽을 지정한다.
 - 웹의 `작업자`와 `화재` 토글은 전체 카메라에 적용된다. 둘 다 켜면 두 모델이 모두 추론하고, 둘 다 끄면 두 모델은 로드된 채 추론을 멈춘다. 제어 상태는 `topst/inference/mode`에 retained MQTT 메시지로 전달된다.
 - 두 결과 토픽의 JSON에는 입력 `frame_topic`이 포함되며, D3-G는 그 토픽에 해당하는 카메라 영상에 작업자·화재 결과를 함께 표시한다.
-- 공통 결과의 클래스 번호는 `0=helmet`, `1=vest`, `2=person`, `3=fire`, `4=smoke`다. 라벨과 경고 라벨은 `TOPST/boards/ai-g.json`, `ai-g-fire.json` 의 `labels`, `alert_labels` 에 있고 AI-G 가 결과에 실어 보낸다. 모델 순서가 다르면 이 값을 고쳐 `run.bat deploy` 한다.
+- 공통 결과의 클래스 번호는 `0=helmet`, `1=vest`, `2=person`, `3=fire`, `4=smoke`다. 라벨과 경고 라벨은 `TOPST/ai-g.json`, `ai-g-fire.json` 의 `labels`, `alert_labels` 에 있고 AI-G 가 결과에 실어 보낸다. 모델 순서가 다르면 이 값을 고쳐 `run.bat deploy` 한다.
 - 화재 모델의 클래스 번호는 `0=Fire`, `1=Smoke`다. 화재 모델 결과도 해당 프레임 토픽의 카메라에 표시된다.
 
 ## 가상 카메라 (테스트·시연용)

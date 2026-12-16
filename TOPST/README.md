@@ -2,14 +2,15 @@
 
 | 보드 | 백엔드 | 설정 |
 |---|---|---|
-| AI-G | NPU | `boards/ai-g.json` |
-| D3-G | CPU (onnxruntime) | `boards/d3-g.json` |
+| AI-G | NPU (작업자) | `ai-g.json` |
+| AI-G | NPU (화재) | `ai-g-fire.json` |
+| AI-G | CPU (onnxruntime, 점검용) | `ai-g-cpu.json` |
 
 ```
-boards/    보드별 설정
+*.json     보드별 설정 (파일 이름 = --board 이름)
 models/    Window에서 scp로 받은 모델 (git 제외)
 samples/   테스트 입력 이미지
-cpp/       추론 프로그램 (C++)
+main.cpp, CMakeLists.txt, backend/ common/ config/ mqtt/ post/ pre/   추론 프로그램 (C++)
 run.sh     AI-G 실행 (./run.sh 만 치면 사용법)
 outputs/   --dump 결과 (git 제외)
 ```

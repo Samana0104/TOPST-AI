@@ -15,7 +15,7 @@ def main() -> None:
     ap.add_argument("--data", required=True, help="데이터셋 yaml (datasets/ 아래, git 제외)")
     ap.add_argument("--model", default="yolov8n.pt", help="시작 가중치. AI-G NPU 변환은 YOLOv8 만 된다 (YOLO11 불가)")
     ap.add_argument("--epochs", type=int, default=100)
-    ap.add_argument("--imgsz", type=int, default=640, help="TOPST/boards/*.json 의 input_width 와 맞출 것")
+    ap.add_argument("--imgsz", type=int, default=640, help="TOPST/*.json 의 input_width 와 맞출 것")
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--device", default=None, help="0 = 첫 번째 GPU, cpu = CPU")
     ap.add_argument("--name", default="exp")

@@ -153,7 +153,7 @@ function labelText(label) {
   return labels.get(label) ?? label;
 }
 
-// 라벨과 경고 라벨은 AI-G 결과에 실려 온다 (TOPST/boards/*.json)
+// 라벨과 경고 라벨은 AI-G 결과에 실려 온다 (TOPST/*.json)
 function screenDetections(result) {
   return (result?.detections ?? []).map((detection) => {
     const label = result.labels[detection.cls] ?? ("클래스 " + detection.cls);

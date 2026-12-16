@@ -1,5 +1,5 @@
 // 사용법 (TOPST 폴더에서):
-//   ./cpp/build/topst --board d3-g --image samples/test.jpg [--dump] [--root .]
+//   ./build/topst --board d3-g --image samples/test.jpg [--dump] [--root .]
 //   ./bin/topst --board ai-g --mqtt 10.10.16.136 [--mqtt-port 1883]    (AI-G 상주: 카메라 프레임 -> 결과 publish)
 #include <algorithm>
 #include <atomic>

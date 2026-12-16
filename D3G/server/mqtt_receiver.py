@@ -21,7 +21,7 @@ FRAME_FILTER = "#"
 JPEG_MAGIC = b"\xff\xd8"
 MAX_CAMERAS = 16
 CAMERA_TTL_S = 60.0
-# 라벨은 AI-G 결과에 실려 온다 (TOPST/boards/*.json). 이상한 값이 와도 메모리가 크게 늘지 않게 막는다
+# 라벨은 AI-G 결과에 실려 온다 (TOPST/*.json). 이상한 값이 와도 메모리가 크게 늘지 않게 막는다
 MAX_LABELS = 1000
 MAX_LABEL_LEN = 100
 

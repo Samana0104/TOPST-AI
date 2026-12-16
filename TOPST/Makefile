@@ -15,7 +15,7 @@ ORT_NAME    := onnxruntime-linux-aarch64-$(ORT_VERSION)
 ORT_DIR     := third_party/$(ORT_NAME)
 ORT_URL     := https://github.com/microsoft/onnxruntime/releases/download/v$(ORT_VERSION)/$(ORT_NAME).tgz
 
-BUILD := cpp/build
+BUILD := build
 EXE   := $(BUILD)/topst
 
 .PHONY: help deps build run-cpp build-aig clean distclean
@@ -33,7 +33,7 @@ $(ORT_DIR):
 	curl -fL $(ORT_URL) | tar -xz -C third_party
 
 build: $(ORT_DIR)
-	cmake -S cpp -B $(BUILD) -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=$(abspath $(ORT_DIR))
+	cmake -S . -B $(BUILD) -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=$(abspath $(ORT_DIR))
 	cmake --build $(BUILD) -j$$(nproc)
 
 run-cpp: build
@@ -43,7 +43,7 @@ run-cpp: build
 # AI-G 는 make·gcc 가 없어서 같은 aarch64·glibc 인 D3-G 에서 빌드한다.
 # aig-libs/ 는 AI-G 의 OpenCV .so 와 그 의존성 (run.bat deploy 가 AI-G 에서 복사해 둔다)
 AIG_LIBS  := third_party/aig-libs
-AIG_BUILD := cpp/build-aig
+AIG_BUILD := build-aig
 AIG_DIST  := dist-aig
 # AI-G OpenCV 와 같은 버전의 헤더 (4.5.4 와 4.5.5 는 cv::Size 등을 넘기는 방식이 달라 D3-G 헤더를 못 쓴다)
 AIG_CV_VERSION := 4.5.5
@@ -79,7 +79,7 @@ $(MOSQ_LIB):
 
 build-aig: $(ORT_DIR) $(AIG_CV_SRC) $(NPU_SRC) $(MOSQ_LIB)
 	@test -f $(AIG_LIBS)/libtcndnpu.so.1 || { echo "$(AIG_LIBS) 없음: PC 에서 run.bat deploy 로 실행"; exit 1; }
-	cmake -S cpp -B $(AIG_BUILD) -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=$(abspath $(ORT_DIR)) -DAIG_LIB_DIR=$(abspath $(AIG_LIBS)) -DAIG_OPENCV_SRC=$(abspath $(AIG_CV_SRC)) \
+	cmake -S . -B $(AIG_BUILD) -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=$(abspath $(ORT_DIR)) -DAIG_LIB_DIR=$(abspath $(AIG_LIBS)) -DAIG_OPENCV_SRC=$(abspath $(AIG_CV_SRC)) \
 		-DTOPST_WITH_NPU=ON -DNPU_INCLUDE_DIR=$(abspath $(NPU_SRC))/lib/include \
 		-DTOPST_WITH_MQTT=ON -DMOSQUITTO_ROOT=$(abspath $(MOSQ_SRC))
 	cmake --build $(AIG_BUILD) -j$$(nproc)

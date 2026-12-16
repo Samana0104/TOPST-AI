@@ -7,7 +7,7 @@ rem   run.bat export [--weights runs\exp\weights\best.pt]   (default: latest bes
 rem                                                   saves as export\model_1.onnx, model_2.onnx ...
 rem   run.bat convert [--calib datasets\mydata\images\train]   latest export\model_N.onnx -> export\npu_N (AI-G NPU model)
 rem                                                   first run downloads the NPU toolkit + Python 3.8 (~1 GB)
-rem   run.bat deploy [model-name]                     run.sh + boards + latest model + binary -> AI-G
+rem   run.bat deploy [model-name]                     run.sh + board json + latest model + binary -> AI-G
 rem                                                   old AI-G models\ is kept as models.prev\<n>\ (never deleted)
 rem   run.bat deploy-model                            latest model_N.onnx + npu_N only -> AI-G (no build, no code)
 rem   set DRYRUN=1   -> deploy / deploy-model print ssh/scp commands only
@@ -396,7 +396,14 @@ call :latest_npu_dir "%EXPORT_DIR%" "npu_" "%DEFAULT_NPU%" DEPLOY_NPU
 call :aig_build || goto :deploy_fail
 echo === pack run files (AI-G only runs bin/topst: no make, python or compiler there)
 if exist "%PKG%" del "%PKG%"
-"%TAR%" -czf "%PKG%" -C .. TOPST/run.sh TOPST/boards TOPST/samples
+rem board settings are TOPST/*.json (tar.exe does not expand wildcards, so list them here)
+set "BOARD_FILES="
+for %%F in ("..\TOPST\*.json") do set "BOARD_FILES=!BOARD_FILES! TOPST/%%~nxF"
+if not defined BOARD_FILES (
+    echo [FAIL] no board json in TOPST/
+    goto :deploy_fail
+)
+"%TAR%" -czf "%PKG%" -C .. TOPST/run.sh !BOARD_FILES! TOPST/samples
 if errorlevel 1 goto :deploy_fail
 call :send %AIG_HOST% || goto :deploy_fail
 del "%PKG%"
@@ -416,7 +423,7 @@ if errorlevel 1 (
 )
 exit /b 0
 
-rem ---- :deploy_model  models only (no D3-G build, no run.sh/boards/bin) ----
+rem ---- :deploy_model  models only (no D3-G build, no run.sh/board json/bin) ----
 :deploy_model
 call :latest_file_path "%EXPORT_DIR%" "model_" ".onnx" "%DEFAULT_ONNX%" DEPLOY_ONNX
 call :latest_npu_dir "%EXPORT_DIR%" "npu_" "%DEFAULT_NPU%" DEPLOY_NPU
@@ -439,8 +446,8 @@ echo === ai-g (%1)
 %RUN% scp %SSH_OPTS% "%PKG%" %BOARD_USER%@%1:/tmp/topst-deploy.tgz || exit /b 1
 rem also remove what older deploys sent (sources unusable on AI-G)
 set "OLD=%REMOTE_ROOT%/TOPST"
-%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/Makefile %OLD%/README.md %OLD%/cpp %OLD%/python && mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %OLD%/bin" || exit /b 1
-echo   files -^> ~/%REMOTE_ROOT%/TOPST  ^(run.sh, boards, samples^)
+%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/Makefile %OLD%/README.md %OLD%/cpp %OLD%/python %OLD%/boards && mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %OLD%/bin" || exit /b 1
+echo   files -^> ~/%REMOTE_ROOT%/TOPST  ^(run.sh, *.json, samples^)
 rem -3: copy D3-G -> AI-G through this PC (the boards have no keys to each other)
 set "DIST=%BOARD_USER%@%D3G_HOST%:%REMOTE_ROOT%/TOPST/dist-aig"
 %RUN% scp %SSH_OPTS% -3 %DIST%/topst %DIST%/libonnxruntime.so.1 %BOARD_USER%@%1:%REMOTE_ROOT%/TOPST/bin/ || exit /b 1

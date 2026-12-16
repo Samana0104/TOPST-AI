@@ -17,7 +17,7 @@ if [ $# -eq 0 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
   ./run.sh mqtt ai-g-fire                      화재 모델
   ./run.sh mqtt ai-g-fire topst/camera2/frame  특정 카메라 토픽만 구독
 모드 제어: D3-G 웹의 작업자/화재 토글 (두 모델 프로세스 모두 실행 필요)
-board: boards/*.json 의 이름 (ai-g, ai-g-cpu, ai-g-fire)
+board: TOPST/*.json 의 이름 (ai-g, ai-g-cpu, ai-g-fire)
 EOF
     exit 0
 fi
@@ -26,7 +26,7 @@ if [ "$1" = "mqtt" ]; then
     if [ -z "$BOARD" ] && [ -t 0 ]; then
         echo "실행할 모델 설정을 선택하세요:"
         INDEX=0
-        for CONFIG in "$ROOT"/boards/*.json; do
+        for CONFIG in "$ROOT"/*.json; do
             [ -f "$CONFIG" ] || continue
             INDEX=$((INDEX + 1))
             NAME=${CONFIG##*/}
@@ -42,7 +42,7 @@ if [ "$1" = "mqtt" ]; then
                 ;;
         esac
         INDEX=0
-        for CONFIG in "$ROOT"/boards/*.json; do
+        for CONFIG in "$ROOT"/*.json; do
             [ -f "$CONFIG" ] || continue
             INDEX=$((INDEX + 1))
             if [ "$INDEX" -eq "$CHOICE" ]; then

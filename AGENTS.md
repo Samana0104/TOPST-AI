@@ -10,12 +10,12 @@
   ```
 - 모든 연결은 D3-G 의 mosquitto 브로커(1883)를 거친다. Pi 는 JPEG 프레임을 publish, AI-G 와 D3-G 서버가 각각 subscribe.
   AI-G 는 결과를 JSON 으로 `topst/<board>/result` 에 publish (`frame_topic`, `labels`, `alert_labels`, `width`, `height`, `infer_ms`,
-  `detections[{cls, score, box}]`; 박스는 원본 프레임 픽셀 기준, cls 는 0 부터, 라벨은 `TOPST/boards/*.json`). D3-G 서버는 `topst/+/result` 를 구독한다.
+  `detections[{cls, score, box}]`; 박스는 원본 프레임 픽셀 기준, cls 는 0 부터, 라벨은 `TOPST/*.json`). D3-G 서버는 `topst/+/result` 를 구독한다.
   AI-G 는 `topst/+/frame` 을 구독하고 D3-G 서버는 모든 프레임 토픽을 받아 카메라를 자동 추가한다.
   D3-G 웹의 작업자·화재 토글은 `topst/inference/mode` 로 두 모델의 추론을 제어하고 모든 프레임 토픽에 적용한다.
 - AI-G 의 MQTT 는 libmosquitto 를 `make build-aig` 가 정적 라이브러리로 빌드해 실행 파일에 넣는다 (AI-G 에 설치 없음).
 - 코드 배포: D3-G 는 `git pull`. AI-G 는 git 이 없어서 `Window/run.bat deploy` 로 실행에 필요한 것만 tar/scp 전송한다.
-  (`run.sh`, `boards/`, `samples/`, `models/`, `bin/`. 소스·Makefile·python 은 AI-G 에서 못 쓰므로 보내지 않는다)
+  (`run.sh`, 보드 설정 `*.json`, `samples/`, `models/`, `bin/`. 소스·Makefile·python 은 AI-G 에서 못 쓰므로 보내지 않는다)
   AI-G 실행 파일은 deploy 가 D3-G 에서 `make build-aig` 로 빌드해(**push 된 코드 기준**) 같이 보낸다. AI-G 에서는 `TOPST/run.sh` 로 실행.
   deploy 는 AI-G 의 기존 `models/` 를 `models.prev/<날짜-시간>/` 로 복사해 두고 덮어쓴다. 자동으로 지우지 않으니 디스크(여유 3.3 GB)는 직접 정리한다.
 - 모델 흐름: `run.bat train` → `export`(`export/model.onnx`) → `convert`(`export/npu/`) → `deploy <폴더명>`(AI-G `models/<폴더명>/`).
@@ -37,9 +37,9 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 - AI-G 에서 돌릴 코드는 C++ 뿐이다. AI-G 에서 Python 확인은 할 수 없다.
   D3-G 와 aarch64·glibc 2.35·gcc 11 이 같아서 D3-G 에서 빌드해 보낸다. 단 OpenCV 는 AI-G 가 4.5.5(D3-G 4.5.4)이고
   `cv::Size` 등을 넘기는 ABI 가 달라서, AI-G 의 `.so` 와 4.5.5 헤더로 링크한다 (`make build-aig` 가 처리).
-- AI-G 에서 onnxruntime 을 4 스레드로 돌리면 segfault, 3 스레드 반복 실행 중 보드가 재부팅됐다. CPU 확인은 `boards/ai-g-cpu.json`(1 스레드).
+- AI-G 에서 onnxruntime 을 4 스레드로 돌리면 segfault, 3 스레드 반복 실행 중 보드가 재부팅됐다. CPU 확인은 `ai-g-cpu.json`(1 스레드).
 - AI-G 의 NPU 는 `libtcndnpu.so`, `/dev/npu0`, 모델은 폴더(`net.so`, `npu_cmd.bin`, `quantized_network.bin`).
-  헤더는 공식 `topst-development/libtc-ndnpu` 를 `make build-aig` 가 받는다. 입력은 RGB HWC uint8 (`boards/ai-g.json` 은 NHWC, scale 1).
+  헤더는 공식 `topst-development/libtc-ndnpu` 를 `make build-aig` 가 받는다. 입력은 RGB HWC uint8 (`ai-g.json` 은 NHWC, scale 1).
   `/dev/npu*` 는 AI-G 의 udev 규칙(`/etc/udev/rules.d/60-npu.rules`)으로 video 그룹이 쓴다.
 - onnx → NPU 변환은 TOPST AI-G NPU Toolkit(ENLIGHT SDK 0.9.9, Python 3.8). 재배포 금지라 커밋하지 않고
   `run.bat convert` 가 처음 실행 때 `Window/toolkit/` 에 툴킷과 Python 3.8(embeddable, torch 1.12)을 받는다.
@@ -52,17 +52,17 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `Window/run.bat` | 학습 PC 진입점: `setup` / `train` / `export` / `convert`(NPU 변환) / `deploy`(AI-G 로 전송) / `deploy-model`(모델만 전송) (더블클릭 시 메뉴). 보드 IP·계정 설정 포함 | 자유 |
 | `Window/train.py`, `Window/export.py`, `Window/convert.py` | YOLO 학습, `best.pt` → `export/model.onnx` → `export/npu/` | 자유 |
 | `Window/datasets/`, `runs/`, `export/`, `.venv/`, `toolkit/` | 데이터셋, 학습 결과, 보드로 보낼 모델, 가상환경, NPU 툴킷 | 커밋하지 않는다 |
-| `TOPST/boards/*.json` | 보드별 설정 (전처리 값, 모델 경로, 백엔드) | 자유 |
-| `TOPST/cpp/` | 보드 추론 (`main.cpp`, 모듈마다 `inc/` + `src/`) | 자유 |
+| `TOPST/*.json` | 보드별 설정 (전처리 값, 모델 경로, 백엔드, 라벨). 파일 이름이 `--board` 이름 | 자유 |
+| `TOPST/` C++ | 보드 추론 (`main.cpp`, `CMakeLists.txt`, 모듈마다 `inc/` + `src/`: `backend/ common/ config/ mqtt/ post/ pre/`) | 자유 |
 | `TOPST/Makefile` | D3-G 용: `deps` / `build` / `run-cpp` / `build-aig`(AI-G 용 빌드) | 자유 |
 | `TOPST/run.sh` | AI-G 용 실행 (`./run.sh` 만 치면 사용법, 상주는 `./run.sh mqtt <board>`; 기본은 `topst/+/frame`). 두 모델을 각 프로세스로 실행한다 | 자유 |
-| `TOPST/bin/`, `dist-aig/`, `cpp/build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
-| `TOPST/models/`, `outputs/`, `cpp/build/`, `third_party/` | 받은 모델, `--dump` 결과, 빌드 산출물, onnxruntime 등 외부 소스 | 커밋하지 않는다 |
+| `TOPST/bin/`, `dist-aig/`, `build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
+| `TOPST/models/`, `outputs/`, `build/`, `third_party/` | 받은 모델, `--dump` 결과, 빌드 산출물, onnxruntime 등 외부 소스 | 커밋하지 않는다 |
 | `Client/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, 설정 `config.json`, 라즈베리는 `make run`, 윈도우 PC 는 `run.bat` + 미리보기 창) | 자유 |
 | `D3G/` | 서버: MQTT 로 프레임·추론 결과 수신, 웹 제공(`/` 영상+박스, `/stream`, `/frame.jpg`), 최근 결과 조회(`/results/latest`). 설정 `config.json`(브로커, 결과 토픽), 카메라는 영상 토픽으로 자동 등록·제거. FastAPI, `make deps` / `make run` | 자유 |
 
-- C++ 모듈은 폴더 안에 `inc/`(헤더)와 `src/`(구현)를 둔다. (`cpp/pre/inc/TPre.h`, `cpp/pre/src/TPre.cpp`) `main.cpp` 는 `cpp/` 최상위.
-  새 모듈은 폴더를 만들고 `cpp/CMakeLists.txt` 의 `TOPST_MODULES` 에 추가한다. 등록된 모듈의 `src/*.cpp` 는 자동 포함된다.
+- C++ 모듈은 폴더 안에 `inc/`(헤더)와 `src/`(구현)를 둔다. (`pre/inc/TPre.h`, `pre/src/TPre.cpp`) `main.cpp` 는 `TOPST/` 최상위.
+  새 모듈은 `TOPST/` 에 폴더를 만들고 `CMakeLists.txt` 의 `TOPST_MODULES` 에 추가한다. 등록된 모듈의 `src/*.cpp` 는 자동 포함된다.
 - 모든 모듈의 `inc/` 가 한 include 경로를 공유하므로 헤더 파일 이름은 모듈끼리 겹치지 않게 짓는다.
 
 ## 코딩 컨벤션 — Python
@@ -92,7 +92,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
   (`match` 문, `X | None` 표기는 3.10 에서 된다)
 
 ## 코딩 컨벤션 — C++
-`TOPST/cpp/` 에 적용한다. **C++17 을 유지한다.** (`CMakeLists.txt` 의 `CMAKE_CXX_STANDARD 17`)
+`TOPST/` 의 C++ 코드에 적용한다. **C++17 을 유지한다.** (`CMakeLists.txt` 의 `CMAKE_CXX_STANDARD 17`)
 C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[[likely]]`, 지정 초기화 등)은 쓰지 않는다.
 
 ### 이름 규칙
@@ -148,7 +148,7 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 - `*.bat` 은 CRLF, `Makefile` / `*.sh` 는 LF. (`.gitattributes`) 셸이나 sed 로 고친 뒤 줄바꿈이 바뀌지 않았는지 `file` 로 확인한다.
 
 ## 검증 및 보고
-- `TOPST/cpp`: PC 에서는 빌드할 수 없다. push 후 D3-G 에서 `git pull` → `make build` 로 확인한다. 새 경고를 남기지 않는다.
+- `TOPST/` C++: PC 에서는 빌드할 수 없다. push 후 D3-G 에서 `git pull` → `make build` 로 확인한다. 새 경고를 남기지 않는다.
 - 전처리·백엔드를 바꾸면 D3-G 에서 `make run-cpp` 결과가 바뀌지 않았는지 확인한다.
 - `Window/run.bat`: 보드 전송은 `set DRYRUN=1` 로 먼저 명령만 확인한다. 이 PC 는 현재 폴더 실행이 막혀 있어 `.\run.bat` 이나 전체 경로로 실행한다.
 - `D3G/`: 서버 API 는 `TestClient` 나 `curl` 로 `/health`, `/frame.jpg`, `/results/latest` 를 확인한다.

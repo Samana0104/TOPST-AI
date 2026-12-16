@@ -6,7 +6,7 @@
 
 namespace KTopst
 {
-// boards/<board>.json (json 키는 snake_case 그대로)
+// <root>/<board>.json (json 키는 snake_case 그대로)
 struct TConfig
 {
     std::string board;

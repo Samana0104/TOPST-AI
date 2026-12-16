@@ -20,7 +20,7 @@ std::vector<std::string> ReadStrings(const cv::FileNode& node)
 
 TConfig LoadConfig(const std::filesystem::path& root, const std::string& board)
 {
-    const std::filesystem::path path = root / "boards" / (board + ".json");
+    const std::filesystem::path path = root / (board + ".json");
     cv::FileStorage fs(path.string(), cv::FileStorage::READ | cv::FileStorage::FORMAT_JSON);
     if (!fs.isOpened())
     {
