@@ -95,7 +95,7 @@ endif()
 
 # ---- MQTT (AI-G 상주 모드) ----
 # AI-G 에는 MQTT 라이브러리가 없어서 libmosquitto 를 정적 라이브러리로 빌드해 실행 파일에 넣는다 (TOPST/Makefile)
-option(TOPST_WITH_MQTT "libmosquitto 로 MQTT 상주 모드 (--mqtt)" OFF)
+option(TOPST_WITH_MQTT "libmosquitto 로 MQTT 상주 추론 (AI-G 용)" OFF)
 set(MOSQUITTO_ROOT "" CACHE PATH "libmosquitto 소스 폴더 (include/, build/lib/libmosquitto_static.a)")
 if(TOPST_WITH_MQTT)
   set(MOSQUITTO_LIB ${MOSQUITTO_ROOT}/build/lib/libmosquitto_static.a)

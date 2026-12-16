@@ -1,6 +1,5 @@
-// 사용법 (TOPST 폴더에서):
-//   ./build/topst --board d3-g --image samples/test.jpg [--dump] [--root .]
-//   ./bin/topst --board ai-g --mqtt [--frame-topic <topic>]    (AI-G 상주: 브로커·토픽은 config.json)
+// AI-G MQTT 상주 추론 (TOPST 폴더에서): ./bin/topst --board ai-g [--root .]
+// 브로커·토픽은 <root>/config.json, 모델·전처리는 <root>/<board>.json
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -14,7 +13,6 @@
 #include <opencv2/imgcodecs.hpp>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "TBackend.h"
@@ -39,8 +37,7 @@ void OnStopSignal(int /*sig*/)
 
 int Usage()
 {
-    std::cerr << "usage: topst --board <name> --image <path> [--dump] [--root <TOPST dir>]\n"
-                 "       topst --board <name> --mqtt [--frame-topic <topic>] [--root <TOPST dir>]   (config.json)\n";
+    std::cerr << "usage: topst --board <name> [--root <TOPST dir>]   (MQTT 설정은 <root>/config.json)\n";
     return EXIT_USAGE;
 }
 
@@ -89,7 +86,7 @@ std::string ResultJson(const KTopst::TConfig& cfg, const std::string& frameTopic
     return result.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
-int ServeMqtt(const KTopst::TConfig& cfg, const KTopst::TMqttConfig& mqttCfg, const std::string& frameTopic)
+int ServeMqtt(const KTopst::TConfig& cfg, const KTopst::TMqttConfig& mqttCfg)
 {
     // shortcut: net.so(툴킷 후처리) 가 매 프레임 결과를 stdout 에 printf 한다. 툴킷 소스를 고치지 않으려고
     // 상주 모드에서는 stdout 을 버리고 우리 로그는 stderr 로 쓴다. 툴킷에서 로그를 끌 수 있게 되면 제거
@@ -101,14 +98,14 @@ int ServeMqtt(const KTopst::TConfig& cfg, const KTopst::TMqttConfig& mqttCfg, co
     std::signal(SIGTERM, OnStopSignal);
 
     const std::unique_ptr<KTopst::TBackend> backend = KTopst::CreateBackend(cfg);
-    KTopst::TMqttClient mqtt(mqttCfg.broker, mqttCfg.port, "topst-" + cfg.board, frameTopic, mqttCfg.modeTopic);
+    KTopst::TMqttClient mqtt(mqttCfg, "topst-" + cfg.board);
     std::string resultTopic = mqttCfg.resultTopic;
     const size_t placeholder = resultTopic.find(BOARD_PLACEHOLDER);
     if (placeholder != std::string::npos)
     {
         resultTopic.replace(placeholder, BOARD_PLACEHOLDER.size(), cfg.board);
     }
-    std::cerr << "[" << cfg.board << "] mqtt://" << mqttCfg.broker << ":" << mqttCfg.port << "  " << frameTopic
+    std::cerr << "[" << cfg.board << "] mqtt://" << mqttCfg.broker << ":" << mqttCfg.port << "  " << mqttCfg.frameTopic
               << " -> " << resultTopic << "  (제어: " << mqttCfg.modeTopic << ", Ctrl+C 로 종료)\n";
 
     std::vector<uint8_t> jpg;
@@ -159,11 +156,7 @@ int ServeMqtt(const KTopst::TConfig& cfg, const KTopst::TMqttConfig& mqttCfg, co
 int main(int argc, char** argv)
 {
     std::string board;
-    std::string image;
-    bool mqttMode = false;
-    std::string frameTopic; // 비우면 config.json 의 frame_topic
     std::filesystem::path root = ".";
-    bool doDump = false;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -172,77 +165,30 @@ int main(int argc, char** argv)
         {
             board = argv[++i];
         }
-        else if (a == "--image" && i + 1 < argc)
-        {
-            image = argv[++i];
-        }
         else if (a == "--root" && i + 1 < argc)
         {
             root = argv[++i];
-        }
-        else if (a == "--mqtt")
-        {
-            mqttMode = true;
-        }
-        else if (a == "--frame-topic" && i + 1 < argc)
-        {
-            frameTopic = argv[++i];
-        }
-        else if (a == "--dump")
-        {
-            doDump = true;
         }
         else
         {
             return Usage();
         }
     }
-    // 이미지 한 장 또는 MQTT 상주 중 하나
-    if (board.empty() || image.empty() != mqttMode || (!frameTopic.empty() && !mqttMode))
+    if (board.empty())
     {
         return Usage();
     }
 
     try
     {
+        // 두 설정은 main 이 끝날 때까지 살아 있다. ServeMqtt 와 TMqttClient 는 참조로 받아 쓴다
         const KTopst::TConfig cfg = KTopst::LoadConfig(root, board);
-        if (mqttMode)
-        {
-            const KTopst::TMqttConfig mqttCfg = KTopst::LoadMqttConfig(root);
-            return ServeMqtt(cfg, mqttCfg, frameTopic.empty() ? mqttCfg.frameTopic : frameTopic);
-        }
-
-        const cv::Mat img = cv::imread(image);
-        if (img.empty())
-        {
-            throw std::runtime_error("이미지를 열 수 없음: " + image);
-        }
-
-        const std::unique_ptr<KTopst::TBackend> backend = KTopst::CreateBackend(cfg);
-        const KTopst::TTensor x = KTopst::Preprocess(img, cfg);
-
-        const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
-        const std::vector<KTopst::TTensor> outputs = backend->Run(x);
-        const double ms = ElapsedMs(t0);
-
-        std::cout << "[" << cfg.board << "/" << cfg.backend << "] infer=" << ms << " ms\n";
-
-        if (doDump)
-        {
-            std::vector<std::pair<std::string, const KTopst::TTensor*>> tensors{{"input", &x}};
-            for (size_t i = 0; i < outputs.size(); ++i)
-            {
-                tensors.emplace_back("out" + std::to_string(i), &outputs[i]);
-            }
-            KTopst::Dump(tensors, root / "outputs", std::filesystem::path(image).stem().string(), "cpp");
-        }
-
-        KTopst::Postprocess(outputs, cfg);
+        const KTopst::TMqttConfig mqttCfg = KTopst::LoadMqttConfig(root);
+        return ServeMqtt(cfg, mqttCfg);
     }
     catch (const std::exception& e)
     {
         std::cerr << "error: " << e.what() << "\n";
         return 1;
     }
-    return 0;
 }

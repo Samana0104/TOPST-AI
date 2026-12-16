@@ -1,14 +1,8 @@
 # TOPST 보드 실행 (D3-G: Ubuntu. AI-G 는 make 가 없어서 대상 아님)
 #   make deps       처음 한 번: apt 패키지 (sudo)
-#   make build      C++ 빌드 (onnxruntime aarch64 자동 다운로드)
-#   make run-cpp    C++ 추론
+#   make build      C++ 빌드 확인용 (MQTT·NPU 없음, onnxruntime aarch64 자동 다운로드)
 #   make build-aig  AI-G 용 C++ 빌드 -> dist-aig/ (PC 의 run.bat deploy 가 부르고 AI-G 로 보낸다)
-#   make clean      빌드/출력 삭제   (distclean: onnxruntime 등 third_party 까지)
-#
-# 옵션: make run-cpp BOARD=ai-g IMAGE=samples/test.jpg   (BOARD = TOPST/<board>.json)
-
-BOARD ?= ai-g
-IMAGE ?= samples/test.jpg
+#   make clean      빌드 산출물 삭제   (distclean: onnxruntime 등 third_party 까지)
 
 ORT_VERSION ?= 1.20.1
 ORT_NAME    := onnxruntime-linux-aarch64-$(ORT_VERSION)
@@ -16,12 +10,11 @@ ORT_DIR     := third_party/$(ORT_NAME)
 ORT_URL     := https://github.com/microsoft/onnxruntime/releases/download/v$(ORT_VERSION)/$(ORT_NAME).tgz
 
 BUILD := build
-EXE   := $(BUILD)/topst
 
-.PHONY: help deps build run-cpp build-aig clean distclean
+.PHONY: help deps build build-aig clean distclean
 
 help:
-	@sed -n '2,8p' Makefile
+	@sed -n '2,5p' Makefile
 
 deps:
 	sudo apt-get update
@@ -47,9 +40,6 @@ $(JSON_HDR):
 build: $(ORT_DIR) $(JSON_HDR)
 	cmake -S . -B $(BUILD) -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=$(abspath $(ORT_DIR)) -DNLOHMANN_JSON_INCLUDE_DIR=$(abspath $(JSON_DIR))
 	cmake --build $(BUILD) -j$$(nproc)
-
-run-cpp: build
-	./$(EXE) --board $(BOARD) --image $(IMAGE)
 
 # ---- AI-G 용 빌드 ----
 # AI-G 는 make·gcc 가 없어서 같은 aarch64·glibc 인 D3-G 에서 빌드한다.
@@ -101,7 +91,7 @@ build-aig: $(ORT_DIR) $(JSON_HDR) $(AIG_CV_SRC) $(NPU_SRC) $(MOSQ_LIB)
 	cp -L $(ORT_DIR)/lib/libonnxruntime.so.1 $(AIG_DIST)/
 
 clean:
-	rm -rf $(BUILD) $(AIG_BUILD) $(AIG_DIST) outputs
+	rm -rf $(BUILD) $(AIG_BUILD) $(AIG_DIST)
 
 distclean: clean
 	rm -rf third_party

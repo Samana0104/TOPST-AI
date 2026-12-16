@@ -17,7 +17,7 @@
 - AI-G 의 MQTT 는 libmosquitto 를 `make build-aig` 가 정적 라이브러리로 빌드해 실행 파일에 넣는다 (AI-G 에 설치 없음).
   결과 JSON 은 nlohmann/json(헤더 하나, v3.11.3)으로 쓴다. `make build` / `build-aig` 가 `third_party/` 로 받고 실행 파일에 들어간다.
 - 코드 배포: D3-G 는 `git pull`. AI-G 는 git 이 없어서 `Window/run.bat deploy` 로 실행에 필요한 것만 tar/scp 전송한다.
-  (`run.sh`, 보드 설정 `*.json`·`config.json`, `samples/`, `models/`, `bin/`. 소스·Makefile·python 은 AI-G 에서 못 쓰므로 보내지 않는다)
+  (`run.sh`, 보드 설정 `*.json`·`config.json`, `models/`, `bin/`. 소스·Makefile·python 은 AI-G 에서 못 쓰므로 보내지 않는다)
   AI-G 실행 파일은 deploy 가 D3-G 에서 `make build-aig` 로 빌드해(**push 된 코드 기준**) 같이 보낸다. AI-G 에서는 `TOPST/run.sh` 로 실행.
   deploy 는 AI-G 의 기존 `models/` 를 `models.prev/<날짜-시간>/` 로 복사해 두고 덮어쓴다. 자동으로 지우지 않으니 디스크(여유 3.3 GB)는 직접 정리한다.
 - 모델 흐름: `run.bat train` → `export`(`export/model.onnx`) → `convert`(`export/npu/`) → `deploy <폴더명>`(AI-G `models/<폴더명>/`). 뒤의 세 단계는 `release <폴더명>` 으로 한 번에 실행한다 (메뉴 3).
@@ -39,7 +39,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 - AI-G 에서 돌릴 코드는 C++ 뿐이다. AI-G 에서 Python 확인은 할 수 없다.
   D3-G 와 aarch64·glibc 2.35·gcc 11 이 같아서 D3-G 에서 빌드해 보낸다. 단 OpenCV 는 AI-G 가 4.5.5(D3-G 4.5.4)이고
   `cv::Size` 등을 넘기는 ABI 가 달라서, AI-G 의 `.so` 와 4.5.5 헤더로 링크한다 (`make build-aig` 가 처리).
-- AI-G 에서 onnxruntime 을 4 스레드로 돌리면 segfault, 3 스레드 반복 실행 중 보드가 재부팅됐다. CPU 확인은 `ai-g-cpu.json`(1 스레드).
+- AI-G 에서 onnxruntime 을 4 스레드로 돌리면 segfault, 3 스레드 반복 실행 중 보드가 재부팅됐다. CPU 백엔드(`"backend": "cpu"`)는 코드만 남아 있고 MQTT 상주 추론은 NPU 만 지원한다.
 - AI-G 의 NPU 는 `libtcndnpu.so`, `/dev/npu0`, 모델은 폴더(`net.so`, `npu_cmd.bin`, `quantized_network.bin`).
   헤더는 공식 `topst-development/libtc-ndnpu` 를 `make build-aig` 가 받는다. 입력은 RGB HWC uint8 (`ai-g.json` 은 NHWC, scale 1).
   `/dev/npu*` 는 AI-G 의 udev 규칙(`/etc/udev/rules.d/60-npu.rules`)으로 video 그룹이 쓴다.
@@ -55,11 +55,11 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `Window/train.py`, `Window/export.py`, `Window/convert.py` | YOLO 학습, `best.pt` → `export/model.onnx` → `export/npu/` | 자유 |
 | `Window/datasets/`, `runs/`, `export/`, `.venv/`, `toolkit/` | 데이터셋, 학습 결과, 보드로 보낼 모델, 가상환경, NPU 툴킷 | 커밋하지 않는다 |
 | `TOPST/*.json` | 보드별 설정 (전처리 값, 모델 경로, 백엔드, 라벨). 파일 이름이 `--board` 이름. `config.json` 만 MQTT 설정 | 자유 |
-| `TOPST/` C++ | 보드 추론 (`main.cpp`, `CMakeLists.txt`, 모듈마다 `inc/` + `src/`: `backend/ common/ config/ mqtt/ process/`) | 자유 |
-| `TOPST/Makefile` | D3-G 용: `deps` / `build` / `run-cpp` / `build-aig`(AI-G 용 빌드) | 자유 |
-| `TOPST/run.sh` | AI-G 용 실행 (`./run.sh` 만 치면 사용법, 상주는 `./run.sh mqtt <board>`; 기본은 `topst/+/frame`). 두 모델을 각 프로세스로 실행한다 | 자유 |
+| `TOPST/` C++ | AI-G MQTT 상주 추론 (`topst --board <name> [--root <dir>]` 만 받는다. `main.cpp`, `CMakeLists.txt`, 모듈마다 `inc/` + `src/`: `backend/ common/ config/ mqtt/ process/`) | 자유 |
+| `TOPST/Makefile` | D3-G 용: `deps` / `build`(빌드 확인용, MQTT·NPU 없음) / `build-aig`(AI-G 용 빌드) | 자유 |
+| `TOPST/run.sh` | AI-G 용 실행 (`./run.sh <board>`, 인자 없으면 설정 선택, `-h` 는 사용법). 구독 토픽은 `config.json`. 두 모델을 각 프로세스로 실행한다 | 자유 |
 | `TOPST/bin/`, `dist-aig/`, `build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
-| `TOPST/models/`, `outputs/`, `build/`, `third_party/` | 받은 모델, `--dump` 결과, 빌드 산출물, onnxruntime 등 외부 소스 | 커밋하지 않는다 |
+| `TOPST/models/`, `build/`, `third_party/` | 받은 모델, 빌드 산출물, onnxruntime 등 외부 소스 | 커밋하지 않는다 |
 | `Client/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, 설정 `config.json`, 라즈베리는 `make run`, 윈도우 PC 는 `run.bat` + 미리보기 창) | 자유 |
 | `D3G/` | 서버: MQTT 로 프레임·추론 결과 수신, 웹 제공(`/` 영상+박스, `/stream`, `/frame.jpg`), 최근 결과 조회(`/results/latest`). 설정 `config.json`(브로커, 결과 토픽), 카메라는 영상 토픽으로 자동 등록·제거. FastAPI, `make deps` / `make run` | 자유 |
 
@@ -151,7 +151,7 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 
 ## 검증 및 보고
 - `TOPST/` C++: PC 에서는 빌드할 수 없다. push 후 D3-G 에서 `git pull` → `make build` 로 확인한다. 새 경고를 남기지 않는다.
-- 전처리·백엔드를 바꾸면 D3-G 에서 `make run-cpp` 결과가 바뀌지 않았는지 확인한다.
+- 전처리·백엔드를 바꾸면 `make build-aig` 후 AI-G 에서 `./run.sh <board>` 로 D3-G 웹의 박스가 그대로인지 확인한다.
 - `Window/run.bat`: 보드 전송은 `set DRYRUN=1` 로 먼저 명령만 확인한다. 이 PC 는 현재 폴더 실행이 막혀 있어 `.\run.bat` 이나 전체 경로로 실행한다.
 - `D3G/`: 서버 API 는 `TestClient` 나 `curl` 로 `/health`, `/frame.jpg`, `/results/latest` 를 확인한다.
   브로커 없이도 서버는 떠야 한다 (`/health` 의 `mqtt_connected` 로 연결 상태 확인).

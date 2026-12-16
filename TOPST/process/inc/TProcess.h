@@ -1,9 +1,5 @@
 #pragma once
-#include <filesystem>
 #include <opencv2/core.hpp>
-#include <string>
-#include <utility>
-#include <vector>
 
 #include "TConfig.h"
 #include "TTensor.h"
@@ -27,14 +23,4 @@ struct TLetterbox
 [[nodiscard]] cv::Mat PrepareImage(const cv::Mat& bgr, const TConfig& cfg);
 // 2단계: scale / mean / std 정규화 + layout 에 맞춘 float 텐서
 [[nodiscard]] TTensor ToTensor(const cv::Mat& image, const TConfig& cfg);
-
-// 전처리 전체 (PrepareImage + ToTensor)
-[[nodiscard]] TTensor Preprocess(const cv::Mat& bgr, const TConfig& cfg);
-
-// TODO: 모델에 맞는 후처리
-void Postprocess(const std::vector<TTensor>& outputs, const TConfig& cfg);
-
-// float32 raw 로 저장. 파일명: <stem>.<tag>.<name>.bin
-void Dump(const std::vector<std::pair<std::string, const TTensor*>>& tensors,
-          const std::filesystem::path& outDir, const std::string& stem, const std::string& tag);
 } // namespace KTopst

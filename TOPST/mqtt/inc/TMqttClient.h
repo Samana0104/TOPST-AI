@@ -14,6 +14,8 @@ struct mosquitto_message;
 
 namespace KTopst
 {
+struct TMqttConfig;
+
 struct TMosquittoDeleter
 {
     void operator()(mosquitto* client) const;
@@ -25,8 +27,8 @@ struct TMosquittoDeleter
 class TMqttClient final
 {
 public:
-    TMqttClient(const std::string& host, int port, const std::string& clientId,
-                const std::string& subscribeTopic, const std::string& controlTopic = "");
+    // broker·port 로 연결하고 frameTopic·modeTopic 을 구독한다 (값은 복사해 둔다)
+    TMqttClient(const TMqttConfig& cfg, const std::string& clientId);
     ~TMqttClient();
     TMqttClient(const TMqttClient&) = delete;
     TMqttClient& operator=(const TMqttClient&) = delete;

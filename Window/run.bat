@@ -401,7 +401,7 @@ if not defined BOARD_FILES (
     echo [FAIL] no board json in TOPST/
     goto :deploy_fail
 )
-"%TAR%" -czf "%PKG%" -C .. TOPST/run.sh !BOARD_FILES! TOPST/samples
+"%TAR%" -czf "%PKG%" -C .. TOPST/run.sh !BOARD_FILES!
 if errorlevel 1 goto :deploy_fail
 call :send %AIG_HOST% || goto :deploy_fail
 del "%PKG%"
@@ -444,10 +444,10 @@ exit /b 0
 :send
 echo === ai-g (%1)
 %RUN% scp %SSH_OPTS% "%PKG%" %BOARD_USER%@%1:/tmp/topst-deploy.tgz || exit /b 1
-rem boards/ moved to TOPST/*.json: remove the old folder so run.sh does not see stale settings
+rem remove files dropped from the repo (boards/, samples/, ai-g-cpu.json) so run.sh does not see stale settings
 set "OLD=%REMOTE_ROOT%/TOPST"
-%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/boards && mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %OLD%/bin" || exit /b 1
-echo   files -^> ~/%REMOTE_ROOT%/TOPST  ^(run.sh, *.json, samples^)
+%RUN% ssh %SSH_OPTS% %BOARD_USER%@%1 "rm -rf %OLD%/boards %OLD%/samples %OLD%/ai-g-cpu.json && mkdir -p %REMOTE_ROOT% && tar -xzf /tmp/topst-deploy.tgz -C %REMOTE_ROOT% && rm -f /tmp/topst-deploy.tgz && mkdir -p %OLD%/bin" || exit /b 1
+echo   files -^> ~/%REMOTE_ROOT%/TOPST  ^(run.sh, *.json^)
 rem -3: copy D3-G -> AI-G through this PC (the boards have no keys to each other)
 set "DIST=%BOARD_USER%@%D3G_HOST%:%REMOTE_ROOT%/TOPST/dist-aig"
 %RUN% scp %SSH_OPTS% -3 %DIST%/topst %DIST%/libonnxruntime.so.1 %BOARD_USER%@%1:%REMOTE_ROOT%/TOPST/bin/ || exit /b 1

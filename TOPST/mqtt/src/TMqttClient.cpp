@@ -2,6 +2,8 @@
 
 #include <stdexcept>
 
+#include "TConfig.h"
+
 #ifdef TOPST_WITH_MQTT
 #include <mosquitto.h>
 #include <nlohmann/json.hpp>
@@ -32,9 +34,8 @@ void TMosquittoDeleter::operator()(mosquitto* client) const
     mosquitto_destroy(client);
 }
 
-TMqttClient::TMqttClient(const std::string& host, const int port, const std::string& clientId,
-                         const std::string& subscribeTopic, const std::string& controlTopicValue)
-    : topic(subscribeTopic), controlTopic(controlTopicValue)
+TMqttClient::TMqttClient(const TMqttConfig& cfg, const std::string& clientId)
+    : topic(cfg.frameTopic), controlTopic(cfg.modeTopic)
 {
     mosquitto_lib_init();
     client.reset(mosquitto_new(clientId.c_str(), true, this));
@@ -49,10 +50,10 @@ TMqttClient::TMqttClient(const std::string& host, const int port, const std::str
     mosquitto_reconnect_delay_set(client.get(), RECONNECT_MIN_S, RECONNECT_MAX_S, true);
 
     // 브로커가 아직 없어도 실패로 보지 않는다: 아래 백그라운드 스레드가 계속 재연결한다
-    const int rc = mosquitto_connect_async(client.get(), host.c_str(), port, KEEPALIVE_S);
+    const int rc = mosquitto_connect_async(client.get(), cfg.broker.c_str(), cfg.port, KEEPALIVE_S);
     if (rc != MOSQ_ERR_SUCCESS)
     {
-        std::cerr << "[mqtt] " << host << ":" << port << " 연결 대기 (" << mosquitto_strerror(rc) << ")\n";
+        std::cerr << "[mqtt] " << cfg.broker << ":" << cfg.port << " 연결 대기 (" << mosquitto_strerror(rc) << ")\n";
     }
     if (mosquitto_loop_start(client.get()) != MOSQ_ERR_SUCCESS)
     {
@@ -238,8 +239,7 @@ void TMosquittoDeleter::operator()(mosquitto* /*client*/) const
 {
 }
 
-TMqttClient::TMqttClient(const std::string& /*host*/, int /*port*/, const std::string& /*clientId*/,
-                         const std::string& /*subscribeTopic*/, const std::string& /*controlTopic*/)
+TMqttClient::TMqttClient(const TMqttConfig& /*cfg*/, const std::string& /*clientId*/)
 {
     throw std::runtime_error("MQTT 미포함 빌드: AI-G 용은 make build-aig");
 }
