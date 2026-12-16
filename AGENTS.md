@@ -14,6 +14,7 @@
   AI-G 는 `topst/+/frame` 을 구독하고 D3-G 서버는 모든 프레임 토픽을 받아 카메라를 자동 추가한다.
   D3-G 웹의 작업자·화재 토글은 `topst/inference/mode` 로 두 모델의 추론을 제어하고 모든 프레임 토픽에 적용한다.
 - AI-G 의 MQTT 는 libmosquitto 를 `make build-aig` 가 정적 라이브러리로 빌드해 실행 파일에 넣는다 (AI-G 에 설치 없음).
+  결과 JSON 은 nlohmann/json(헤더 하나, v3.11.3)으로 쓴다. `make build` / `build-aig` 가 `third_party/` 로 받고 실행 파일에 들어간다.
 - 코드 배포: D3-G 는 `git pull`. AI-G 는 git 이 없어서 `Window/run.bat deploy` 로 실행에 필요한 것만 tar/scp 전송한다.
   (`run.sh`, 보드 설정 `*.json`, `samples/`, `models/`, `bin/`. 소스·Makefile·python 은 AI-G 에서 못 쓰므로 보내지 않는다)
   AI-G 실행 파일은 deploy 가 D3-G 에서 `make build-aig` 로 빌드해(**push 된 코드 기준**) 같이 보낸다. AI-G 에서는 `TOPST/run.sh` 로 실행.

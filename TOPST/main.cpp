@@ -11,8 +11,8 @@
 #include <filesystem>
 #include <iostream>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <opencv2/imgcodecs.hpp>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -55,62 +55,6 @@ double ElapsedMs(const std::chrono::steady_clock::time_point start)
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
-std::string EscapeJson(const std::string& value)
-{
-    std::string escaped;
-    for (const unsigned char c : value)
-    {
-        switch (c)
-        {
-        case '"':
-            escaped += "\\\"";
-            break;
-        case '\\':
-            escaped += "\\\\";
-            break;
-        case '\b':
-            escaped += "\\b";
-            break;
-        case '\f':
-            escaped += "\\f";
-            break;
-        case '\n':
-            escaped += "\\n";
-            break;
-        case '\r':
-            escaped += "\\r";
-            break;
-        case '\t':
-            escaped += "\\t";
-            break;
-        default:
-            if (c < 0x20)
-            {
-                constexpr char HEX[] = "0123456789abcdef";
-                escaped += "\\u00";
-                escaped += HEX[c >> 4];
-                escaped += HEX[c & 0x0f];
-            }
-            else
-            {
-                escaped += static_cast<char>(c);
-            }
-            break;
-        }
-    }
-    return escaped;
-}
-
-std::string JsonStrings(const std::vector<std::string>& values)
-{
-    std::string out = "[";
-    for (size_t i = 0; i < values.size(); ++i)
-    {
-        out += (i ? ",\"" : "\"") + EscapeJson(values[i]) + "\"";
-    }
-    return out + "]";
-}
-
 bool ModelEnabled(const std::string& board, const std::string& mode)
 {
     if (board == "ai-g-fire")
@@ -126,11 +70,7 @@ std::string ResultJson(const KTopst::TConfig& cfg, const std::string& frameTopic
                        const KTopst::TTensor& det, const double inferMs)
 {
     const KTopst::TLetterbox lb = KTopst::ComputeLetterbox(img.cols, img.rows, cfg);
-    std::ostringstream out;
-    out << "{\"board\":\"" << cfg.board << "\",\"frame_topic\":\"" << EscapeJson(frameTopic)
-        << "\",\"labels\":" << JsonStrings(cfg.labels) << ",\"alert_labels\":" << JsonStrings(cfg.alertLabels)
-        << ",\"width\":" << img.cols << ",\"height\":" << img.rows
-        << ",\"infer_ms\":" << inferMs << ",\"detections\":[";
+    nlohmann::json detections = nlohmann::json::array();
     const size_t count = det.data.size() / DETECTION_FIELDS;
     for (size_t i = 0; i < count; ++i)
     {
@@ -139,11 +79,20 @@ std::string ResultJson(const KTopst::TConfig& cfg, const std::string& frameTopic
         const double y1 = std::clamp((d[1] - lb.top) / lb.ratioY, 0.0, static_cast<double>(img.rows));
         const double x2 = std::clamp((d[2] - lb.left) / lb.ratioX, 0.0, static_cast<double>(img.cols));
         const double y2 = std::clamp((d[3] - lb.top) / lb.ratioY, 0.0, static_cast<double>(img.rows));
-        out << (i ? "," : "") << "{\"cls\":" << static_cast<int>(d[5]) << ",\"score\":" << d[4] << ",\"box\":["
-            << x1 << "," << y1 << "," << x2 << "," << y2 << "]}";
+        detections.push_back({{"cls", static_cast<int>(d[5])}, {"score", d[4]}, {"box", {x1, y1, x2, y2}}});
     }
-    out << "]}";
-    return out.str();
+    const nlohmann::json result = {
+        {"board", cfg.board},
+        {"frame_topic", frameTopic},
+        {"labels", cfg.labels},
+        {"alert_labels", cfg.alertLabels},
+        {"width", img.cols},
+        {"height", img.rows},
+        {"infer_ms", inferMs},
+        {"detections", detections},
+    };
+    // NaN 은 null, 잘못된 UTF-8 은 대체 문자로 쓴다. 기본 설정은 예외를 던져 상주 루프가 멈춘다
+    return result.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
 int ServeMqtt(const KTopst::TConfig& cfg, const std::string& host, const int port)

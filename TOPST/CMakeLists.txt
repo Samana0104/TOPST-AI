@@ -22,6 +22,12 @@ if(NOT ONNXRUNTIME_INCLUDE_DIR OR NOT ONNXRUNTIME_LIB)
   message(FATAL_ERROR "onnxruntime 을 못 찾음: -DONNXRUNTIME_ROOT=<경로> 지정")
 endif()
 
+# ---- nlohmann/json (헤더 하나, 결과 JSON 작성) ----
+set(NLOHMANN_JSON_INCLUDE_DIR "" CACHE PATH "nlohmann/json.hpp 가 든 폴더 (TOPST/Makefile 이 third_party 로 받는다)")
+if(NOT EXISTS ${NLOHMANN_JSON_INCLUDE_DIR}/nlohmann/json.hpp)
+  message(FATAL_ERROR "nlohmann/json.hpp 를 못 찾음: make build 로 빌드하거나 -DNLOHMANN_JSON_INCLUDE_DIR=<경로> 지정")
+endif()
+
 # ---- AI-G 용 빌드 (D3-G 에서 빌드해 AI-G 로 복사) ----
 # 두 보드는 aarch64·glibc 2.35·gcc 11 로 같지만 OpenCV .so 이름이 다르다 (D3-G 4.5.4 / AI-G 4.5.5 = .so.405).
 # AI-G 에서 가져온 .so 로 링크해 AI-G 에서 그대로 돌게 한다. 헤더는 D3-G 의 4.5.x 를 쓴다.
@@ -47,7 +53,7 @@ endforeach()
 
 add_executable(topst ${TOPST_SOURCES})
 # OpenCV_INCLUDE_DIRS: AIG_LIB_DIR 로 OpenCV_LIBS 를 .so 경로로 바꾸면 헤더 경로가 따라오지 않아서 직접 넣는다
-target_include_directories(topst PRIVATE ${TOPST_INCLUDES} ${OpenCV_INCLUDE_DIRS} ${ONNXRUNTIME_INCLUDE_DIR})
+target_include_directories(topst PRIVATE ${TOPST_INCLUDES} ${OpenCV_INCLUDE_DIRS} ${ONNXRUNTIME_INCLUDE_DIR} ${NLOHMANN_JSON_INCLUDE_DIR})
 target_link_libraries(topst PRIVATE ${OpenCV_LIBS} ${ONNXRUNTIME_LIB})
 
 # 실행 시 libonnxruntime.so 를 찾도록 rpath 설정

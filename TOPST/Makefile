@@ -32,8 +32,20 @@ $(ORT_DIR):
 	mkdir -p third_party
 	curl -fL $(ORT_URL) | tar -xz -C third_party
 
-build: $(ORT_DIR)
-	cmake -S . -B $(BUILD) -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=$(abspath $(ORT_DIR))
+# 결과 JSON 작성 (헤더 하나). 컴파일 때 실행 파일에 들어가서 AI-G 에는 따로 보낼 것이 없다
+JSON_VERSION := 3.11.3
+JSON_DIR     := third_party/nlohmann-json-$(JSON_VERSION)
+JSON_HDR     := $(JSON_DIR)/nlohmann/json.hpp
+JSON_URL     := https://github.com/nlohmann/json/releases/download/v$(JSON_VERSION)/json.hpp
+
+# 받다가 끊기면 반쪽 파일이 남지 않게 .tmp 로 받은 뒤 옮긴다
+$(JSON_HDR):
+	mkdir -p $(JSON_DIR)/nlohmann
+	curl -fL -o $@.tmp $(JSON_URL)
+	mv $@.tmp $@
+
+build: $(ORT_DIR) $(JSON_HDR)
+	cmake -S . -B $(BUILD) -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=$(abspath $(ORT_DIR)) -DNLOHMANN_JSON_INCLUDE_DIR=$(abspath $(JSON_DIR))
 	cmake --build $(BUILD) -j$$(nproc)
 
 run-cpp: build
@@ -77,11 +89,11 @@ $(MOSQ_LIB):
 		-DWITH_PLUGINS=OFF -DDOCUMENTATION=OFF
 	cmake --build $(MOSQ_SRC)/build --target libmosquitto_static -j$$(nproc)
 
-build-aig: $(ORT_DIR) $(AIG_CV_SRC) $(NPU_SRC) $(MOSQ_LIB)
+build-aig: $(ORT_DIR) $(JSON_HDR) $(AIG_CV_SRC) $(NPU_SRC) $(MOSQ_LIB)
 	@test -f $(AIG_LIBS)/libtcndnpu.so.1 || { echo "$(AIG_LIBS) 없음: PC 에서 run.bat deploy 로 실행"; exit 1; }
 	cmake -S . -B $(AIG_BUILD) -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=$(abspath $(ORT_DIR)) -DAIG_LIB_DIR=$(abspath $(AIG_LIBS)) -DAIG_OPENCV_SRC=$(abspath $(AIG_CV_SRC)) \
 		-DTOPST_WITH_NPU=ON -DNPU_INCLUDE_DIR=$(abspath $(NPU_SRC))/lib/include \
-		-DTOPST_WITH_MQTT=ON -DMOSQUITTO_ROOT=$(abspath $(MOSQ_SRC))
+		-DTOPST_WITH_MQTT=ON -DMOSQUITTO_ROOT=$(abspath $(MOSQ_SRC)) -DNLOHMANN_JSON_INCLUDE_DIR=$(abspath $(JSON_DIR))
 	cmake --build $(AIG_BUILD) -j$$(nproc)
 	rm -rf $(AIG_DIST)
 	mkdir -p $(AIG_DIST)
