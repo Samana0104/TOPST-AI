@@ -5,9 +5,9 @@
 #   make build-aig  AI-G 용 C++ 빌드 -> dist-aig/ (PC 의 run.bat deploy 가 부르고 AI-G 로 보낸다)
 #   make clean      빌드/출력 삭제   (distclean: onnxruntime 등 third_party 까지)
 #
-# 옵션: make run-cpp BOARD=d3-g IMAGE=samples/test.jpg
+# 옵션: make run-cpp BOARD=ai-g IMAGE=samples/test.jpg   (BOARD = TOPST/<board>.json)
 
-BOARD ?= d3-g
+BOARD ?= ai-g
 IMAGE ?= samples/test.jpg
 
 ORT_VERSION ?= 1.20.1
