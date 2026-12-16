@@ -9,7 +9,14 @@
 #include <string>
 #include <thread>
 
-#include "TModel.h"
+#include "TConfig.h"
+#include "TNpu.h"
+#include "TTensor.h"
+
+namespace cv
+{
+class Mat;
+}
 
 namespace KTopst
 {
@@ -24,7 +31,7 @@ struct TWorkerStats
     double inferTotalMs = 0.0;
 };
 
-// 모델 하나를 자기 스레드에서 돌린다. 모델마다 NPU 클러스터가 다르면 모델끼리 동시에 추론한다
+// 모델 하나(설정 + NPU)를 자기 스레드에서 돌린다. 모델마다 NPU 클러스터가 다르면 모델끼리 동시에 추론한다
 // 카메라 토픽마다 최신 프레임 하나만 두고 카메라를 돌아가며 처리한다 (실시간이라 지난 프레임은 버린다)
 class TModelWorker final
 {
@@ -44,8 +51,11 @@ public:
 
 private:
     void Loop();
+    // bgr = 원본 프레임. 결과 {N, 6} = x1, y1, x2, y2, score, class (박스는 원본 픽셀 기준)
+    [[nodiscard]] TTensor Infer(const cv::Mat& bgr);
 
-    TModel model;
+    TConfig config;
+    TNpu npu;
     TResultHandler onResult;
     mutable std::mutex mutex;
     std::condition_variable frameArrived;

@@ -161,7 +161,7 @@ nlohmann::json BuildDetections(const TConfig& cfg, const TTensor& det)
 }
 
 // {"board":..,"frame_topic":..,"labels":[..],"alert_labels":[..],"width":..,"height":..,"infer_ms":..,"detections":[...]}
-// det 는 TModel::Run 결과 (박스는 원본 프레임 픽셀 기준)
+// det 는 TModelWorker 추론 결과 (박스는 원본 프레임 픽셀 기준)
 std::string ResultJson(const TConfig& cfg, const std::string& frameTopic, const cv::Mat& img, const TTensor& det,
                        const double inferMs)
 {
