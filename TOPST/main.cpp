@@ -1,6 +1,5 @@
 // AI-G MQTT 상주 추론 (TOPST 폴더에서): ./bin/topst --board ai-g [--root .]
 // 브로커·토픽은 <root>/config.json, 모델·전처리는 <root>/<board>.json
-#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -8,7 +7,6 @@
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
-#include <nlohmann/json.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <string>
 #include <vector>
@@ -21,10 +19,8 @@
 namespace
 {
 constexpr int EXIT_USAGE = 2;
-const std::string BOARD_PLACEHOLDER = "{board}"; // config.json 의 result_topic 안에서 보드 이름으로 바뀐다
 constexpr std::chrono::milliseconds FRAME_WAIT{500}; // 종료 신호를 이 간격으로 확인
 constexpr std::chrono::seconds REPORT_INTERVAL{5};
-constexpr int DETECTION_FIELDS = 6; // x1, y1, x2, y2, score, class (TNpu 출력)
 
 std::atomic<bool> stopRequested{false};
 
@@ -44,52 +40,9 @@ double ElapsedMs(const std::chrono::steady_clock::time_point start)
     return elapsed.count();
 }
 
-bool ModelEnabled(const std::string& board, const std::string& mode)
-{
-    if (board == "ai-g-fire")
-    {
-        return mode == "fire" || mode == "both";
-    }
-    return mode == "construction" || mode == "both";
-}
-
-// {"board":..,"frame_topic":..,"labels":[..],"alert_labels":[..],"width":..,"height":..,"infer_ms":..,"detections":[...]}
-// 박스는 원본(카메라) 이미지 픽셀 기준
-std::string ResultJson(const std::string& frameTopic, const cv::Mat& img, const KTopst::TTensor& det,
-                       const double inferMs)
-{
-    const KTopst::TConfig& cfg = KTopst::TConfigManager::Instance().Board();
-    const KTopst::TLetterbox lb = KTopst::ComputeLetterbox(img.cols, img.rows, cfg);
-    nlohmann::json detections = nlohmann::json::array();
-    const size_t count = det.data.size() / DETECTION_FIELDS;
-    for (size_t i = 0; i < count; ++i)
-    {
-        const float* d = &det.data[i * DETECTION_FIELDS];
-        const double x1 = std::clamp((d[0] - lb.left) / lb.ratioX, 0.0, static_cast<double>(img.cols));
-        const double y1 = std::clamp((d[1] - lb.top) / lb.ratioY, 0.0, static_cast<double>(img.rows));
-        const double x2 = std::clamp((d[2] - lb.left) / lb.ratioX, 0.0, static_cast<double>(img.cols));
-        const double y2 = std::clamp((d[3] - lb.top) / lb.ratioY, 0.0, static_cast<double>(img.rows));
-        detections.push_back({{"cls", static_cast<int>(d[5])}, {"score", d[4]}, {"box", {x1, y1, x2, y2}}});
-    }
-    const nlohmann::json result = {
-        {"board", cfg.board},
-        {"frame_topic", frameTopic},
-        {"labels", cfg.labels},
-        {"alert_labels", cfg.alertLabels},
-        {"width", img.cols},
-        {"height", img.rows},
-        {"infer_ms", inferMs},
-        {"detections", detections},
-    };
-    // NaN 은 null, 잘못된 UTF-8 은 대체 문자로 쓴다. 기본 설정은 예외를 던져 상주 루프가 멈춘다
-    const std::string text = result.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-    return text;
-}
-
 void ServeMqtt()
 {
     const KTopst::TConfig& cfg = KTopst::TConfigManager::Instance().Board();
-    const KTopst::TMqttConfig& mqttCfg = KTopst::TConfigManager::Instance().Mqtt();
     // shortcut: net.so(툴킷 후처리) 가 매 프레임 결과를 stdout 에 printf 한다. 툴킷 소스를 고치지 않으려고
     // 상주 모드에서는 stdout 을 버리고 우리 로그는 stderr 로 쓴다. 툴킷에서 로그를 끌 수 있게 되면 제거
     if (std::freopen("/dev/null", "w", stdout) == nullptr)
@@ -100,15 +53,8 @@ void ServeMqtt()
     std::signal(SIGTERM, OnStopSignal);
 
     KTopst::TNpu npu(cfg);
-    KTopst::TMqttClient mqtt("topst-" + cfg.board);
-    std::string resultTopic = mqttCfg.resultTopic;
-    const size_t placeholder = resultTopic.find(BOARD_PLACEHOLDER);
-    if (placeholder != std::string::npos)
-    {
-        resultTopic.replace(placeholder, BOARD_PLACEHOLDER.size(), cfg.board);
-    }
-    std::cerr << "[" << cfg.board << "] mqtt://" << mqttCfg.broker << ":" << mqttCfg.port << "  " << mqttCfg.frameTopic
-              << " -> " << resultTopic << "  (제어: " << mqttCfg.modeTopic << ", Ctrl+C 로 종료)\n";
+    KTopst::TMqttClient mqtt;
+    std::cerr << "[" << cfg.board << "] 추론 시작 (Ctrl+C 로 종료)\n";
 
     std::vector<uint8_t> jpg;
     std::string sourceTopic;
@@ -118,7 +64,7 @@ void ServeMqtt()
     while (!stopRequested)
     {
         const bool hasFrame = mqtt.WaitMessage(sourceTopic, jpg, FRAME_WAIT);
-        if (hasFrame && ModelEnabled(cfg.board, mqtt.ModeFor(sourceTopic)))
+        if (hasFrame && mqtt.ModelEnabled(sourceTopic))
         {
             const cv::Mat img = cv::imdecode(jpg, cv::IMREAD_COLOR);
             if (img.empty())
@@ -130,7 +76,7 @@ void ServeMqtt()
             const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
             const KTopst::TTensor detections = npu.Run(input);
             const double ms = ElapsedMs(t0);
-            mqtt.Publish(resultTopic, ResultJson(sourceTopic, img, detections, ms));
+            mqtt.PublishResult(sourceTopic, img, detections, ms);
             ++frames;
             inferTotalMs += ms;
         }
