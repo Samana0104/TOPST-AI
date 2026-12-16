@@ -120,8 +120,8 @@ class MqttReceiver:
         self.host, self.port = host, port
         self._inference_mode_topic = inference_mode_topic
         self._event_store = event_store
-        self._worker_enabled = True
-        self._fire_enabled = True
+        self._default_mode = (True, True)
+        self._camera_modes: dict[str, tuple[bool, bool]] = {}
         self._rejected: set[str] = set()
         self._lock = threading.Lock()
         self._states: dict[str, CameraState] = {}   # 영상 토픽 -> 상태
@@ -309,7 +309,7 @@ class MqttReceiver:
                 return
             worker_enabled, fire_enabled = self._camera_modes.get(frame_topic, self._default_mode)
             if msg.topic == FIRE_RESULT_TOPIC:
-                if self._fire_enabled and not getattr(msg, "retain", False):
+                if fire_enabled and not getattr(msg, "retain", False):
                     state.fire_result = screen_result(result)
                     state.fire_results += 1
                     state.fire_result_at = now
@@ -323,7 +323,7 @@ class MqttReceiver:
                     source = "fire"
                 else:
                     return
-            elif self._worker_enabled:
+            elif worker_enabled:
                 record_result(state, result, now)
                 frame = state.frame
                 source = "worker"
