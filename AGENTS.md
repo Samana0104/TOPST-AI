@@ -55,7 +55,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `Window/train.py`, `Window/export.py`, `Window/convert.py` | YOLO 학습, `best.pt` → `export/model.onnx` → `export/npu/` | 자유 |
 | `Window/datasets/`, `runs/`, `export/`, `.venv/`, `toolkit/` | 데이터셋, 학습 결과, 보드로 보낼 모델, 가상환경, NPU 툴킷 | 커밋하지 않는다 |
 | `TOPST/*.json` | 보드별 설정 (전처리 값, 모델 경로, 백엔드, 라벨). 파일 이름이 `--board` 이름. `config.json` 만 MQTT 설정 | 자유 |
-| `TOPST/` C++ | AI-G MQTT 상주 추론 (`topst --board <name> [--root <dir>]` 만 받는다. `main.cpp`, `CMakeLists.txt`, 모듈마다 `inc/` + `src/`: `common/ config/ mqtt/ npu/ process/`) | 자유 |
+| `TOPST/` C++ | AI-G MQTT 상주 추론 (`topst --board <name> [--root <dir>]` 만 받는다. `main.cpp`, `CMakeLists.txt`, 모듈마다 `inc/` + `src/`: `config/ mqtt/ npu/ process/`) | 자유 |
 | `TOPST/Makefile` | D3-G 용: `deps` / `build`(빌드 확인용, MQTT·NPU 없음) / `build-aig`(AI-G 용 빌드) | 자유 |
 | `TOPST/run.sh` | AI-G 용 실행 (`./run.sh <board>`, 인자 없으면 설정 선택, `-h` 는 사용법). 구독 토픽은 `config.json`. 두 모델을 각 프로세스로 실행한다 | 자유 |
 | `TOPST/bin/`, `dist-aig/`, `build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
