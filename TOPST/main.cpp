@@ -1,13 +1,12 @@
 // 사용법 (TOPST 폴더에서):
 //   ./build/topst --board d3-g --image samples/test.jpg [--dump] [--root .]
-//   ./bin/topst --board ai-g --mqtt 10.10.16.136 [--mqtt-port 1883]    (AI-G 상주: 카메라 프레임 -> 결과 publish)
+//   ./bin/topst --board ai-g --mqtt [--frame-topic <topic>]    (AI-G 상주: 브로커·토픽은 server.json)
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <memory>
@@ -26,11 +25,7 @@
 namespace
 {
 constexpr int EXIT_USAGE = 2;
-constexpr int DEFAULT_MQTT_PORT = 1883;
-// Client 프레임 토픽을 포함하는 구독 패턴
-const std::string FRAME_TOPIC = "topst/+/frame";
-const std::string RESULT_TOPIC_PREFIX = "topst/"; // + <board>/result, D3-G 는 topst/+/result 를 구독
-const std::string INFERENCE_MODE_TOPIC = "topst/inference/mode";
+const std::string BOARD_PLACEHOLDER = "{board}"; // server.json 의 result_topic 안에서 보드 이름으로 바뀐다
 constexpr std::chrono::milliseconds FRAME_WAIT{500}; // 종료 신호를 이 간격으로 확인
 constexpr std::chrono::seconds REPORT_INTERVAL{5};
 constexpr int DETECTION_FIELDS = 6; // x1, y1, x2, y2, score, class (TNpuBackend 출력)
@@ -45,7 +40,7 @@ void OnStopSignal(int /*sig*/)
 int Usage()
 {
     std::cerr << "usage: topst --board <name> --image <path> [--dump] [--root <TOPST dir>]\n"
-                 "       topst --board <name> --mqtt <broker host> [--mqtt-port 1883] [--root <TOPST dir>]\n";
+                 "       topst --board <name> --mqtt [--frame-topic <topic>] [--root <TOPST dir>]   (server.json)\n";
     return EXIT_USAGE;
 }
 
@@ -94,7 +89,7 @@ std::string ResultJson(const KTopst::TConfig& cfg, const std::string& frameTopic
     return result.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
-int ServeMqtt(const KTopst::TConfig& cfg, const std::string& host, const int port)
+int ServeMqtt(const KTopst::TConfig& cfg, const KTopst::TServerConfig& server, const std::string& frameTopic)
 {
     // shortcut: net.so(툴킷 후처리) 가 매 프레임 결과를 stdout 에 printf 한다. 툴킷 소스를 고치지 않으려고
     // 상주 모드에서는 stdout 을 버리고 우리 로그는 stderr 로 쓴다. 툴킷에서 로그를 끌 수 있게 되면 제거
@@ -106,13 +101,15 @@ int ServeMqtt(const KTopst::TConfig& cfg, const std::string& host, const int por
     std::signal(SIGTERM, OnStopSignal);
 
     const std::unique_ptr<KTopst::TBackend> backend = KTopst::CreateBackend(cfg);
-    const char* configuredFrameTopic = std::getenv("FRAME_TOPIC");
-    const std::string frameTopic = configuredFrameTopic != nullptr && *configuredFrameTopic != '\0'
-        ? configuredFrameTopic : FRAME_TOPIC;
-    KTopst::TMqttClient mqtt(host, port, "topst-" + cfg.board, frameTopic, INFERENCE_MODE_TOPIC);
-    const std::string resultTopic = RESULT_TOPIC_PREFIX + cfg.board + "/result";
-    std::cerr << "[" << cfg.board << "] mqtt://" << host << ":" << port << "  " << frameTopic << " -> "
-              << resultTopic << "  (제어: " << INFERENCE_MODE_TOPIC << ", Ctrl+C 로 종료)\n";
+    KTopst::TMqttClient mqtt(server.broker, server.port, "topst-" + cfg.board, frameTopic, server.modeTopic);
+    std::string resultTopic = server.resultTopic;
+    const size_t placeholder = resultTopic.find(BOARD_PLACEHOLDER);
+    if (placeholder != std::string::npos)
+    {
+        resultTopic.replace(placeholder, BOARD_PLACEHOLDER.size(), cfg.board);
+    }
+    std::cerr << "[" << cfg.board << "] mqtt://" << server.broker << ":" << server.port << "  " << frameTopic
+              << " -> " << resultTopic << "  (제어: " << server.modeTopic << ", Ctrl+C 로 종료)\n";
 
     std::vector<uint8_t> jpg;
     std::string sourceTopic;
@@ -163,8 +160,8 @@ int main(int argc, char** argv)
 {
     std::string board;
     std::string image;
-    std::string mqttHost;
-    int mqttPort = DEFAULT_MQTT_PORT;
+    bool mqttMode = false;
+    std::string frameTopic; // 비우면 server.json 의 frame_topic
     std::filesystem::path root = ".";
     bool doDump = false;
 
@@ -183,20 +180,13 @@ int main(int argc, char** argv)
         {
             root = argv[++i];
         }
-        else if (a == "--mqtt" && i + 1 < argc)
+        else if (a == "--mqtt")
         {
-            mqttHost = argv[++i];
+            mqttMode = true;
         }
-        else if (a == "--mqtt-port" && i + 1 < argc)
+        else if (a == "--frame-topic" && i + 1 < argc)
         {
-            try
-            {
-                mqttPort = std::stoi(argv[++i]);
-            }
-            catch (const std::exception&)
-            {
-                return Usage();
-            }
+            frameTopic = argv[++i];
         }
         else if (a == "--dump")
         {
@@ -208,7 +198,7 @@ int main(int argc, char** argv)
         }
     }
     // 이미지 한 장 또는 MQTT 상주 중 하나
-    if (board.empty() || image.empty() == mqttHost.empty())
+    if (board.empty() || image.empty() != mqttMode || (!frameTopic.empty() && !mqttMode))
     {
         return Usage();
     }
@@ -216,9 +206,10 @@ int main(int argc, char** argv)
     try
     {
         const KTopst::TConfig cfg = KTopst::LoadConfig(root, board);
-        if (!mqttHost.empty())
+        if (mqttMode)
         {
-            return ServeMqtt(cfg, mqttHost, mqttPort);
+            const KTopst::TServerConfig server = KTopst::LoadServerConfig(root);
+            return ServeMqtt(cfg, server, frameTopic.empty() ? server.frameTopic : frameTopic);
         }
 
         const cv::Mat img = cv::imread(image);
