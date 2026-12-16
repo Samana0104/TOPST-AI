@@ -10,14 +10,14 @@
   ```
 - 모든 연결은 D3-G 의 mosquitto 브로커(1883)를 거친다. Pi 는 JPEG 프레임을 publish, AI-G 와 D3-G 서버가 각각 subscribe.
   AI-G 는 결과를 JSON 으로 `topst/<board>/result` 에 publish (`frame_topic`, `labels`, `alert_labels`, `width`, `height`, `infer_ms`,
-  `detections[{cls, score, box}]`; 박스는 원본 프레임 픽셀 기준, cls 는 0 부터, 라벨은 `TOPST/*.json`). D3-G 서버는 `topst/+/result` 를 구독한다.
+  `detections[{cls, score, box}]`; 박스는 원본 프레임 픽셀 기준, cls 는 0 부터, 라벨은 `TOPST/config.json` 의 `models`). D3-G 서버는 `topst/+/result` 를 구독한다.
   AI-G 는 `topst/+/frame` 을 구독하고 D3-G 서버는 모든 프레임 토픽을 받아 카메라를 자동 추가한다.
   D3-G 웹의 작업자·화재 토글은 `topst/inference/mode` 로 두 모델의 추론을 제어하고 모든 프레임 토픽에 적용한다.
   AI-G 의 브로커·구독·결과·모드 토픽은 `TOPST/config.json` 한 곳에 둔다 (모드 토픽은 `D3G/server/mqtt_receiver.py` 와 같아야 한다).
 - AI-G 의 MQTT 는 libmosquitto 를 `make build-aig` 가 정적 라이브러리로 빌드해 실행 파일에 넣는다 (AI-G 에 설치 없음).
   결과 JSON 은 nlohmann/json(헤더 하나, v3.11.3)으로 쓴다. `make build` / `build-aig` 가 `third_party/` 로 받고 실행 파일에 들어간다.
 - 코드 배포: D3-G 는 `git pull`. AI-G 는 git 이 없어서 `Window/run.bat deploy` 로 실행에 필요한 것만 tar/scp 전송한다.
-  (`run.sh`, 보드 설정 `*.json`·`config.json`, `models/`, `bin/`. 소스·Makefile·python 은 AI-G 에서 못 쓰므로 보내지 않는다)
+  (`run.sh`, 설정 `config.json`, `models/`, `bin/`. 소스·Makefile·python 은 AI-G 에서 못 쓰므로 보내지 않는다)
   AI-G 실행 파일은 deploy 가 D3-G 에서 `make build-aig` 로 빌드해(**push 된 코드 기준**) 같이 보낸다. AI-G 에서는 `TOPST/run.sh` 로 실행.
   deploy 는 AI-G 의 기존 `models/` 를 `models.prev/<날짜-시간>/` 로 복사해 두고 덮어쓴다. 자동으로 지우지 않으니 디스크(여유 3.3 GB)는 직접 정리한다.
 - 모델 흐름: `run.bat train` → `export`(`export/model.onnx`) → `convert`(`export/npu/`) → `deploy <폴더명>`(AI-G `models/<폴더명>/`). 뒤의 세 단계는 `release <폴더명>` 으로 한 번에 실행한다 (메뉴 3).
@@ -41,9 +41,9 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
   `cv::Size` 등을 넘기는 ABI 가 달라서, AI-G 의 `.so` 와 4.5.5 헤더로 링크한다 (`make build-aig` 가 처리).
   libstdc++ 는 AI-G 가 GLIBCXX_3.4.29 까지다. D3-G 에서 링크하면 `condition_variable::wait()` 같은 함수가 3.4.30 으로 잡혀
   AI-G 에서 실행이 안 되므로 `wait_for` 를 쓴다 (`make build-aig` 가 검사).
-- 보드 추론은 NPU 만 쓴다 (`"backend": "npu"`). CPU 백엔드·onnxruntime 은 제거했다: AI-G 에서 onnxruntime 4 스레드는 segfault, 3 스레드 반복 실행 중 보드가 재부팅됐다.
+- 보드 추론은 NPU 만 쓴다. CPU 백엔드·onnxruntime 은 제거했다: AI-G 에서 onnxruntime 4 스레드는 segfault, 3 스레드 반복 실행 중 보드가 재부팅됐다.
 - AI-G 의 NPU 는 `libtcndnpu.so`, `/dev/npu0`, 모델은 폴더(`net.so`, `npu_cmd.bin`, `quantized_network.bin`).
-  헤더는 공식 `topst-development/libtc-ndnpu` 를 `make build-aig` 가 받는다. 입력은 RGB HWC uint8 (`ai-g.json` 은 NHWC, scale 1).
+  헤더는 공식 `topst-development/libtc-ndnpu` 를 `make build-aig` 가 받는다. 입력은 RGB HWC uint8 (letterbox 114, 크기는 NPU 모델에서 읽는다).
   `/dev/npu*` 는 AI-G 의 udev 규칙(`/etc/udev/rules.d/60-npu.rules`)으로 video 그룹이 쓴다.
 - onnx → NPU 변환은 TOPST AI-G NPU Toolkit(ENLIGHT SDK 0.9.9, Python 3.8). 재배포 금지라 커밋하지 않고
   `run.bat convert` 가 처음 실행 때 `Window/toolkit/` 에 툴킷과 Python 3.8(embeddable, torch 1.12)을 받는다.
@@ -56,7 +56,7 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `Window/run.bat` | 학습 PC 진입점: `setup` / `train` / `export` / `convert`(NPU 변환) / `deploy`(AI-G 로 전송) / `release`(export+convert+deploy) / `deploy-model`(모델만 전송) (더블클릭 시 메뉴). 보드 IP·계정 설정 포함 | 자유 |
 | `Window/train.py`, `Window/export.py`, `Window/convert.py` | YOLO 학습, `best.pt` → `export/model.onnx` → `export/npu/` | 자유 |
 | `Window/datasets/`, `runs/`, `export/`, `.venv/`, `toolkit/` | 데이터셋, 학습 결과, 보드로 보낼 모델, 가상환경, NPU 툴킷 | 커밋하지 않는다 |
-| `TOPST/*.json` | 모델별 설정 (board·mode, 전처리 값, 모델 경로, 라벨). `config.json` 은 MQTT 설정과 실행할 모델 목록(`models`) | 자유 |
+| `TOPST/config.json` | AI-G 설정 하나: MQTT 브로커·토픽 + `models`(모델마다 board·mode·모델 폴더·npu_cluster·라벨) | 자유 |
 | `TOPST/` C++ | AI-G MQTT 상주 추론 (`topst [--root <dir>]`, 한 프로세스가 `models` 의 모델을 모두 돌린다. `main.cpp`, `CMakeLists.txt`, 모듈마다 `inc/` + `src/`: `config/ model/ mqtt/ npu/ process/`) | 자유 |
 | `TOPST/Makefile` | D3-G 용: `deps` / `build`(빌드 확인용, MQTT·NPU 없음) / `build-aig`(AI-G 용 빌드) | 자유 |
 | `TOPST/run.sh` | AI-G 용 실행 (`./run.sh`, `-h` 는 사용법). 모델 목록·토픽은 `config.json` | 자유 |

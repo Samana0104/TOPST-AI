@@ -11,7 +11,6 @@
 
 #ifdef TOPST_WITH_NPU
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -81,11 +80,6 @@ struct TNpu::TImpl
 
         width = network_get_input_width(net.get());
         height = network_get_input_height(net.get());
-        if (width != cfg.inputWidth || height != cfg.inputHeight)
-        {
-            throw std::runtime_error("NPU 모델 입력 " + std::to_string(width) + "x" + std::to_string(height) +
-                                     " 와 config 입력 크기가 다름");
-        }
         if (width % RGB24_WIDTH_ALIGN != 0)
         {
             throw std::runtime_error("NPU RGB24 입력 가로는 16 의 배수여야 함");
@@ -93,13 +87,6 @@ struct TNpu::TImpl
         if (network_get_type(net.get()) != TELECHIPS_NPU_POST_DETECTOR)
         {
             throw std::runtime_error("detector 후처리 모델만 지원");
-        }
-        // NPU 는 0~255 uint8 을 그대로 받는다. 정규화 값이 있으면 학습 때 전처리와 달라진다
-        const bool identity = cfg.scale == 1.f && cfg.mean == std::array<float, 3>{0.f, 0.f, 0.f} &&
-                              cfg.std == std::array<float, 3>{1.f, 1.f, 1.f};
-        if (cfg.layout != "NHWC" || !identity)
-        {
-            throw std::runtime_error("NPU 는 board json 을 layout NHWC, scale 1, mean 0, std 1 로 둔다");
         }
 
         inBuf.reset(buffer_alloc(npu.get(), CHANNELS * width * height));
@@ -160,6 +147,16 @@ TNpu::TNpu(const TConfig& cfg) : impl(std::make_unique<TImpl>(cfg))
 {
 }
 
+int TNpu::InputWidth() const
+{
+    return impl->width;
+}
+
+int TNpu::InputHeight() const
+{
+    return impl->height;
+}
+
 TTensor TNpu::Run(const cv::Mat& image)
 {
     TTensor det = impl->Run(image);
@@ -179,6 +176,16 @@ struct TNpu::TImpl
 TNpu::TNpu(const TConfig& /*cfg*/)
 {
     throw std::runtime_error("NPU 미포함 빌드: AI-G 용은 make build-aig");
+}
+
+int TNpu::InputWidth() const
+{
+    return 0;
+}
+
+int TNpu::InputHeight() const
+{
+    return 0;
 }
 
 TTensor TNpu::Run(const cv::Mat& /*image*/)

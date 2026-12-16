@@ -22,6 +22,9 @@ public:
     TNpu(const TNpu&) = delete;
     TNpu& operator=(const TNpu&) = delete;
 
+    // 모델의 네트워크 입력 크기
+    [[nodiscard]] int InputWidth() const;
+    [[nodiscard]] int InputHeight() const;
     // image = PrepareImage() 결과 (uint8 3채널, 네트워크 크기)
     // 결과 {N, 6} = x_min, y_min, x_max, y_max, score, class (네트워크 입력 픽셀 기준, class 는 0 부터)
     [[nodiscard]] TTensor Run(const cv::Mat& image);

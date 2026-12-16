@@ -27,44 +27,31 @@ nlohmann::json ReadJson(const std::filesystem::path& path)
     return j;
 }
 
-TConfig LoadModelConfig(const std::filesystem::path& root, const std::string& name)
+// where = 오류 메시지에 쓸 위치 (config.json models[i])
+TConfig LoadModelConfig(const nlohmann::json& j, const std::filesystem::path& root, const std::string& where)
 {
-    const std::filesystem::path path = root / (name + ".json");
-    const nlohmann::json j = ReadJson(path);
     TConfig c;
     try
     {
-        // 필수 값은 at() 으로 읽어서 빠지면 키 이름이 담긴 오류가 난다. 나머지는 없으면 TConfig 기본값
         c.board = j.at("board").get<std::string>();
         c.mode = j.at("mode").get<std::string>();
-        c.backend = j.at("backend").get<std::string>();
         c.model = root / j.at("model").get<std::string>();
-        c.npuCluster = j.value("npu_cluster", c.npuCluster);
-
-        c.inputWidth = j.at("input_width").get<int>();
-        c.inputHeight = j.at("input_height").get<int>();
-        c.layout = j.value("layout", c.layout);
-        c.color = j.value("color", c.color);
-        c.letterbox = j.value("letterbox", 1) != 0; // json 에는 1 / 0 으로 적는다
-        c.padValue = j.value("pad_value", c.padValue);
-        c.scale = j.value("scale", c.scale);
-        c.mean = j.value("mean", c.mean);
-        c.std = j.value("std", c.std);
-        c.labels = j.value("labels", c.labels);
+        c.npuCluster = j.at("npu_cluster").get<int>();
+        c.labels = j.at("labels").get<std::vector<std::string>>();
         c.alertLabels = j.value("alert_labels", c.alertLabels);
     }
     catch (const nlohmann::json::exception& e)
     {
-        throw std::runtime_error("config 오류 (" + path.string() + "): " + e.what());
+        throw std::runtime_error("config 오류 (" + where + "): " + e.what());
     }
     // "both"·"off" 는 토글 값이라 모델 이름으로 쓰면 켜고 끄기가 어긋난다
     if (c.mode.empty() || c.mode == "both" || c.mode == "off")
     {
-        throw std::runtime_error("config 오류 (" + path.string() + "): mode 는 both·off 가 아닌 이름이어야 함");
+        throw std::runtime_error("config 오류 (" + where + "): mode 는 both·off 가 아닌 이름이어야 함");
     }
     if (c.npuCluster != 0 && c.npuCluster != 1)
     {
-        throw std::runtime_error("config 오류 (" + path.string() + "): npu_cluster 는 0 또는 1");
+        throw std::runtime_error("config 오류 (" + where + "): npu_cluster 는 0 또는 1");
     }
     return c;
 }
@@ -81,7 +68,7 @@ void TConfigManager::Load(const std::filesystem::path& root)
     const std::filesystem::path path = root / "config.json";
     const nlohmann::json j = ReadJson(path);
     TMqttConfig m;
-    std::vector<std::string> names;
+    nlohmann::json modelItems;
     try
     {
         m.broker = j.at("broker").get<std::string>();
@@ -89,21 +76,31 @@ void TConfigManager::Load(const std::filesystem::path& root)
         m.frameTopic = j.at("frame_topic").get<std::string>();
         m.resultTopic = j.at("result_topic").get<std::string>();
         m.modeTopic = j.at("mode_topic").get<std::string>();
-        names = j.at("models").get<std::vector<std::string>>();
+        modelItems = j.at("models");
     }
     catch (const nlohmann::json::exception& e)
     {
         throw std::runtime_error("config 오류 (" + path.string() + "): " + e.what());
     }
-    if (names.empty())
+    if (!modelItems.is_array() || modelItems.empty())
     {
-        throw std::runtime_error("config 오류 (" + path.string() + "): models 가 비어 있음");
+        throw std::runtime_error("config 오류 (" + path.string() + "): models 는 비어 있지 않은 배열이어야 함");
     }
 
     std::vector<TConfig> models;
-    for (const std::string& name : names)
+    for (size_t i = 0; i < modelItems.size(); ++i)
     {
-        models.push_back(LoadModelConfig(root, name));
+        const std::string where = path.string() + " models[" + std::to_string(i) + "]";
+        TConfig model = LoadModelConfig(modelItems[i], root, where);
+        // board 가 같으면 결과 토픽이 겹친다
+        for (const TConfig& other : models)
+        {
+            if (other.board == model.board)
+            {
+                throw std::runtime_error("config 오류 (" + where + "): board 가 겹침: " + model.board);
+            }
+        }
+        models.push_back(model);
     }
     mqttConfig = m;
     modelConfigs = models;
