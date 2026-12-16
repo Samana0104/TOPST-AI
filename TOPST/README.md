@@ -8,6 +8,7 @@
 
 ```
 *.json     보드별 설정 (파일 이름 = --board 이름)
+server.json  MQTT 브로커·토픽 (mqtt 상주 모드)
 models/    Window에서 scp로 받은 모델 (git 제외)
 samples/   테스트 입력 이미지
 main.cpp, CMakeLists.txt, backend/ common/ config/ mqtt/ process/   추론 프로그램 (C++)

@@ -29,5 +29,16 @@ struct TConfig
     std::vector<std::string> alertLabels; // 경고로 표시할 라벨
 };
 
+// <root>/server.json: MQTT 상주 모드 설정 (보드 설정 모두가 같은 브로커·토픽을 쓴다)
+struct TServerConfig
+{
+    std::string broker;
+    int port = 0;
+    std::string frameTopic;  // 구독할 카메라 프레임 (+ = 모든 카메라)
+    std::string resultTopic; // {board} 는 보드 이름으로 바뀐다. D3-G 는 topst/+/result 를 구독
+    std::string modeTopic;   // D3-G 대시보드의 작업자·화재 토글
+};
+
 [[nodiscard]] TConfig LoadConfig(const std::filesystem::path& root, const std::string& board);
+[[nodiscard]] TServerConfig LoadServerConfig(const std::filesystem::path& root);
 } // namespace KTopst
