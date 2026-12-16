@@ -1,7 +1,7 @@
 @echo off
 rem Client camera on a Windows PC (the Makefile is for the Raspberry Pi)
 rem   run.bat                  menu: camera type (web / virtual) + topic, the rest from config.json -> MQTT (D3-G) with preview window
-rem   run.bat run [options]    no menu, options go to main.py (e.g. --camera-type virtual --topic topst/camera2/frame)
+rem   run.bat [options]        no menu, options go to main.py (e.g. --camera-type virtual --topic topst/camera2/frame)
 rem   run.bat install          (re)install .venv: opencv-python (with window) + paho-mqtt
 rem requirements.txt has opencv-python-headless for the Pi: it cannot open a window, so it is not used here.
 setlocal
@@ -14,10 +14,7 @@ if not defined PY set "PY=python"
 if /i "%~1"=="install" goto :reinstall
 if "%~1"=="" goto :menu
 set "ARGS=%*"
-if /i "%~1"=="run" set "ARGS=%ARGS:~3%"
-call :install || goto :fail
-"%VPY%" main.py --show %ARGS%
-exit /b %errorlevel%
+goto :start
 
 rem ================= menu (double-click) =================
 :menu
@@ -39,14 +36,16 @@ if not defined ARGS (
     goto :menu
 )
 set "TOPIC="
-set /p "TOPIC=topic (camera 2: topst/camera2/frame, Enter: config.json): "
+set /p "TOPIC=topic (e.g. topst/camera2/frame, Enter: config.json): "
 if defined TOPIC set "ARGS=%ARGS% --topic %TOPIC%"
 rem camera number, fps ... come from config.json
+
+:start
 call :install || goto :fail
 "%VPY%" main.py --show %ARGS%
 set "RC=%errorlevel%"
-rem keep the window open so an error can be read
-if not "%RC%"=="0" pause
+rem double-click: keep the window open so an error can be read
+if not "%RC%"=="0" if "%~1"=="" pause
 exit /b %RC%
 
 :reinstall
@@ -68,6 +67,5 @@ exit /b 0
 
 :fail
 echo [FAIL] install failed
-rem double-click: keep the window open so the error can be read
 if "%~1"=="" pause
 exit /b 1

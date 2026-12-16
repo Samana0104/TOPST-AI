@@ -37,9 +37,9 @@ AI-G 결과는 결과 JSON 의 `frame_topic` 으로 해당 카메라 칸에 붙�
 .\run.bat
 
 :: Camera 1 자리에 테스트 화면
-.\run.bat run --camera-type virtual
+.\run.bat --camera-type virtual
 
 :: Camera 2 자리에 테스트 화면
-.\run.bat run --camera-type virtual --topic topst/camera2/frame
+.\run.bat --camera-type virtual --topic topst/camera2/frame
 ```
 Camera 1·2 를 동시에 보내려면 터미널 두 개에서 각각 실행한다.
