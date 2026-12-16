@@ -32,7 +32,6 @@ constexpr int NPU_CLUSTER = 0; // AI-G 는 0, 1 두 클러스터
 constexpr int RUN_TIMEOUT_MS = 1000;
 constexpr int RGB24_WIDTH_ALIGN = 16; // RGB24 입력은 가로가 16 의 배수여야 한다 (tc-nn-app 기준)
 constexpr int CHANNELS = 3;
-constexpr int DETECTION_FIELDS = 6;
 constexpr int NPU_CLASS_BASE = 1; // net.so 후처리의 클래스 번호는 1 부터 시작한다
 
 struct TNpuCloser

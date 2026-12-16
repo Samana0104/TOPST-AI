@@ -1,5 +1,6 @@
 {
   "board": "ai-g-fire",
+  "mode": "fire",
   "backend": "npu",
   "model": "models/npu_fire",
   "input_width": 640,

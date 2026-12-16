@@ -27,15 +27,16 @@ nlohmann::json ReadJson(const std::filesystem::path& path)
     return j;
 }
 
-TConfig LoadBoardConfig(const std::filesystem::path& root, const std::string& board)
+TConfig LoadModelConfig(const std::filesystem::path& root, const std::string& name)
 {
-    const std::filesystem::path path = root / (board + ".json");
+    const std::filesystem::path path = root / (name + ".json");
     const nlohmann::json j = ReadJson(path);
     TConfig c;
     try
     {
         // 필수 값은 at() 으로 읽어서 빠지면 키 이름이 담긴 오류가 난다. 나머지는 없으면 TConfig 기본값
         c.board = j.at("board").get<std::string>();
+        c.mode = j.at("mode").get<std::string>();
         c.backend = j.at("backend").get<std::string>();
         c.model = root / j.at("model").get<std::string>();
 
@@ -55,27 +56,12 @@ TConfig LoadBoardConfig(const std::filesystem::path& root, const std::string& bo
     {
         throw std::runtime_error("config 오류 (" + path.string() + "): " + e.what());
     }
+    // "both"·"off" 는 토글 값이라 모델 이름으로 쓰면 켜고 끄기가 어긋난다
+    if (c.mode.empty() || c.mode == "both" || c.mode == "off")
+    {
+        throw std::runtime_error("config 오류 (" + path.string() + "): mode 는 both·off 가 아닌 이름이어야 함");
+    }
     return c;
-}
-
-TMqttConfig LoadMqttConfig(const std::filesystem::path& root)
-{
-    const std::filesystem::path path = root / "config.json";
-    const nlohmann::json j = ReadJson(path);
-    TMqttConfig m;
-    try
-    {
-        m.broker = j.at("broker").get<std::string>();
-        m.port = j.at("port").get<int>();
-        m.frameTopic = j.at("frame_topic").get<std::string>();
-        m.resultTopic = j.at("result_topic").get<std::string>();
-        m.modeTopic = j.at("mode_topic").get<std::string>();
-    }
-    catch (const nlohmann::json::exception& e)
-    {
-        throw std::runtime_error("config 오류 (" + path.string() + "): " + e.what());
-    }
-    return m;
 }
 } // namespace
 
@@ -85,17 +71,44 @@ TConfigManager& TConfigManager::Instance()
     return instance;
 }
 
-void TConfigManager::Load(const std::filesystem::path& root, const std::string& board)
+void TConfigManager::Load(const std::filesystem::path& root)
 {
-    boardConfig = LoadBoardConfig(root, board);
-    mqttConfig = LoadMqttConfig(root);
+    const std::filesystem::path path = root / "config.json";
+    const nlohmann::json j = ReadJson(path);
+    TMqttConfig m;
+    std::vector<std::string> names;
+    try
+    {
+        m.broker = j.at("broker").get<std::string>();
+        m.port = j.at("port").get<int>();
+        m.frameTopic = j.at("frame_topic").get<std::string>();
+        m.resultTopic = j.at("result_topic").get<std::string>();
+        m.modeTopic = j.at("mode_topic").get<std::string>();
+        names = j.at("models").get<std::vector<std::string>>();
+    }
+    catch (const nlohmann::json::exception& e)
+    {
+        throw std::runtime_error("config 오류 (" + path.string() + "): " + e.what());
+    }
+    if (names.empty())
+    {
+        throw std::runtime_error("config 오류 (" + path.string() + "): models 가 비어 있음");
+    }
+
+    std::vector<TConfig> models;
+    for (const std::string& name : names)
+    {
+        models.push_back(LoadModelConfig(root, name));
+    }
+    mqttConfig = m;
+    modelConfigs = models;
     loaded = true;
 }
 
-const TConfig& TConfigManager::Board() const
+const std::vector<TConfig>& TConfigManager::Models() const
 {
     RequireLoaded();
-    return boardConfig;
+    return modelConfigs;
 }
 
 const TMqttConfig& TConfigManager::Mqtt() const

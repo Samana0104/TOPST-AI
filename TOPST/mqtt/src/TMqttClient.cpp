@@ -3,18 +3,19 @@
 #include <stdexcept>
 
 #include "TConfig.h"
+#include "TModel.h"
 
 #ifdef TOPST_WITH_MQTT
 #include <mosquitto.h>
 #include <nlohmann/json.hpp>
 #include <opencv2/core.hpp>
+#include <opencv2/imgcodecs.hpp>
 
-#include <algorithm>
 #include <cstddef>
 #include <iostream>
+#include <sstream>
 #include <utility>
 
-#include "TProcess.h"
 #include "TTensor.h"
 
 namespace KTopst
@@ -27,30 +28,33 @@ constexpr unsigned int RECONNECT_MAX_S = 10;
 constexpr int QOS_AT_MOST_ONCE = 0;
 constexpr int CONTROL_QOS = 1;
 constexpr std::size_t MAX_PENDING_TOPICS = 16;
-const std::string BOARD_PLACEHOLDER = "{board}"; // config.json 의 result_topic 안에서 보드 이름으로 바뀐다
-constexpr int DETECTION_FIELDS = 6;              // x1, y1, x2, y2, score, class (TNpu 결과)
+const std::string BOARD_PLACEHOLDER = "{board}"; // config.json 의 result_topic 안에서 모델의 board 로 바뀐다
+const std::string CLIENT_ID = "topst-infer";
+constexpr std::chrono::milliseconds FRAME_WAIT{500}; // 종료 신호를 이 간격으로 확인
+constexpr std::chrono::seconds REPORT_INTERVAL{5};
 
 bool ValidMode(const std::string& mode)
 {
     return mode == "construction" || mode == "fire" || mode == "both" || mode == "off";
 }
 
-// {"board":..,"frame_topic":..,"labels":[..],"alert_labels":[..],"width":..,"height":..,"infer_ms":..,"detections":[...]}
-// 박스는 원본(카메라) 이미지 픽셀 기준
-std::string ResultJson(const std::string& frameTopic, const cv::Mat& img, const TTensor& det, const double inferMs)
+double ElapsedMs(const std::chrono::steady_clock::time_point start)
 {
-    const TConfig& cfg = TConfigManager::Instance().Board();
-    const TLetterbox lb = ComputeLetterbox(img.cols, img.rows, cfg);
+    const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
+    return elapsed.count();
+}
+
+// {"board":..,"frame_topic":..,"labels":[..],"alert_labels":[..],"width":..,"height":..,"infer_ms":..,"detections":[...]}
+// det 는 TModel::Run 결과 (박스는 원본 프레임 픽셀 기준)
+std::string ResultJson(const TConfig& cfg, const std::string& frameTopic, const cv::Mat& img, const TTensor& det,
+                       const double inferMs)
+{
     nlohmann::json detections = nlohmann::json::array();
     const size_t count = det.data.size() / DETECTION_FIELDS;
     for (size_t i = 0; i < count; ++i)
     {
         const float* d = &det.data[i * DETECTION_FIELDS];
-        const double x1 = std::clamp((d[0] - lb.left) / lb.ratioX, 0.0, static_cast<double>(img.cols));
-        const double y1 = std::clamp((d[1] - lb.top) / lb.ratioY, 0.0, static_cast<double>(img.rows));
-        const double x2 = std::clamp((d[2] - lb.left) / lb.ratioX, 0.0, static_cast<double>(img.cols));
-        const double y2 = std::clamp((d[3] - lb.top) / lb.ratioY, 0.0, static_cast<double>(img.rows));
-        detections.push_back({{"cls", static_cast<int>(d[5])}, {"score", d[4]}, {"box", {x1, y1, x2, y2}}});
+        detections.push_back({{"cls", static_cast<int>(d[5])}, {"score", d[4]}, {"box", {d[0], d[1], d[2], d[3]}}});
     }
     const nlohmann::json result = {
         {"board", cfg.board},
@@ -76,20 +80,32 @@ void TMosquittoDeleter::operator()(mosquitto* client) const
 TMqttClient::TMqttClient()
 {
     const TMqttConfig& cfg = TConfigManager::Instance().Mqtt();
-    const std::string& board = TConfigManager::Instance().Board().board;
+    const std::vector<TConfig>& modelCfgs = TConfigManager::Instance().Models();
+    if (modelCfgs.size() > 1 && cfg.resultTopic.find(BOARD_PLACEHOLDER) == std::string::npos)
+    {
+        throw std::runtime_error("모델이 여럿이면 result_topic 에 " + BOARD_PLACEHOLDER + " 가 있어야 함 (결과가 섞인다)");
+    }
+    // NPU 로드가 실패하면 브로커에 붙기 전에 끝낸다
+    for (const TConfig& modelCfg : modelCfgs)
+    {
+        TModelSlot slot;
+        slot.model = std::make_unique<TModel>(modelCfg);
+        slot.resultTopic = cfg.resultTopic;
+        const size_t placeholder = slot.resultTopic.find(BOARD_PLACEHOLDER);
+        if (placeholder != std::string::npos)
+        {
+            slot.resultTopic.replace(placeholder, BOARD_PLACEHOLDER.size(), modelCfg.board);
+        }
+        std::cerr << "[" << modelCfg.board << "] " << modelCfg.model.string() << " (" << modelCfg.mode << ") -> "
+                  << slot.resultTopic << "\n";
+        models.push_back(std::move(slot));
+    }
     topic = cfg.frameTopic;
     controlTopic = cfg.modeTopic;
-    resultTopic = cfg.resultTopic;
-    const size_t placeholder = resultTopic.find(BOARD_PLACEHOLDER);
-    if (placeholder != std::string::npos)
-    {
-        resultTopic.replace(placeholder, BOARD_PLACEHOLDER.size(), board);
-    }
-    const std::string clientId = "topst-" + board;
-    std::cerr << "[mqtt] " << cfg.broker << ":" << cfg.port << "  " << topic << " -> " << resultTopic
-              << "  (제어: " << controlTopic << ")\n";
+    std::cerr << "[mqtt] " << cfg.broker << ":" << cfg.port << "  구독 " << topic << "  (제어: " << controlTopic
+              << ")\n";
     mosquitto_lib_init();
-    client.reset(mosquitto_new(clientId.c_str(), true, this));
+    client.reset(mosquitto_new(CLIENT_ID.c_str(), true, this));
     if (!client)
     {
         mosquitto_lib_cleanup();
@@ -143,7 +159,69 @@ bool TMqttClient::WaitMessage(std::string& topicName, std::vector<uint8_t>& payl
     return true;
 }
 
-bool TMqttClient::ModelEnabled(const std::string& frameTopic) const
+void TMqttClient::Run(const std::atomic<bool>& stopRequested)
+{
+    std::vector<uint8_t> jpg;
+    std::string frameTopic;
+    std::chrono::steady_clock::time_point lastReport = std::chrono::steady_clock::now();
+    while (!stopRequested)
+    {
+        if (WaitMessage(frameTopic, jpg, FRAME_WAIT))
+        {
+            InferFrame(frameTopic, jpg);
+        }
+        if (std::chrono::steady_clock::now() - lastReport >= REPORT_INTERVAL)
+        {
+            Report(ElapsedMs(lastReport) / 1000.0);
+            lastReport = std::chrono::steady_clock::now();
+        }
+    }
+}
+
+void TMqttClient::InferFrame(const std::string& frameTopic, const std::vector<uint8_t>& jpg)
+{
+    cv::Mat img; // 켜진 모델이 있을 때만 디코딩한다
+    for (TModelSlot& slot : models)
+    {
+        const TConfig& modelCfg = slot.model->Config();
+        if (!ModelEnabled(modelCfg.mode, frameTopic))
+        {
+            continue;
+        }
+        if (img.empty())
+        {
+            img = cv::imdecode(jpg, cv::IMREAD_COLOR);
+            if (img.empty())
+            {
+                std::cerr << "warn: JPEG 디코딩 실패 (" << frameTopic << ", " << jpg.size() << " bytes)\n";
+                return;
+            }
+        }
+        const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+        const TTensor det = slot.model->Run(img);
+        const double ms = ElapsedMs(t0);
+        Publish(slot.resultTopic, ResultJson(modelCfg, frameTopic, img, det, ms));
+        ++slot.frames;
+        slot.inferTotalMs += ms;
+    }
+}
+
+void TMqttClient::Report(const double seconds)
+{
+    std::ostringstream line;
+    for (TModelSlot& slot : models)
+    {
+        const double avgMs = slot.frames ? slot.inferTotalMs / slot.frames : 0.0;
+        line << "[" << slot.model->Config().board << "] " << slot.frames / seconds << " fps, infer " << avgMs
+             << " ms  ";
+        slot.frames = 0;
+        slot.inferTotalMs = 0.0;
+    }
+    line << "mqtt " << (IsConnected() ? "연결됨" : "끊김");
+    std::cerr << line.str() << "\n";
+}
+
+bool TMqttClient::ModelEnabled(const std::string& modelMode, const std::string& frameTopic) const
 {
     std::string mode;
     {
@@ -151,22 +229,16 @@ bool TMqttClient::ModelEnabled(const std::string& frameTopic) const
         const auto cameraMode = cameraModes.find(frameTopic);
         mode = cameraMode == cameraModes.end() ? controlMode : cameraMode->second;
     }
-    if (TConfigManager::Instance().Board().board == "ai-g-fire")
-    {
-        return mode == "fire" || mode == "both";
-    }
-    return mode == "construction" || mode == "both";
+    return mode == modelMode || mode == "both";
 }
 
-bool TMqttClient::PublishResult(const std::string& frameTopic, const cv::Mat& img, const TTensor& det,
-                                const double inferMs)
+bool TMqttClient::Publish(const std::string& topicName, const std::string& payload)
 {
     if (!IsConnected())
     {
         return false;
     }
-    const std::string payload = ResultJson(frameTopic, img, det, inferMs);
-    const int rc = mosquitto_publish(client.get(), nullptr, resultTopic.c_str(), static_cast<int>(payload.size()),
+    const int rc = mosquitto_publish(client.get(), nullptr, topicName.c_str(), static_cast<int>(payload.size()),
                                      payload.data(), QOS_AT_MOST_ONCE, false);
     return rc == MOSQ_ERR_SUCCESS;
 }
@@ -307,26 +379,8 @@ TMqttClient::TMqttClient()
 
 TMqttClient::~TMqttClient() = default;
 
-bool TMqttClient::WaitMessage(std::string& /*topic*/, std::vector<uint8_t>& /*payload*/,
-                              std::chrono::milliseconds /*timeout*/)
+void TMqttClient::Run(const std::atomic<bool>& /*stopRequested*/)
 {
-    return false;
-}
-
-bool TMqttClient::ModelEnabled(const std::string& /*frameTopic*/) const
-{
-    return false;
-}
-
-bool TMqttClient::PublishResult(const std::string& /*frameTopic*/, const cv::Mat& /*img*/, const TTensor& /*det*/,
-                                double /*inferMs*/)
-{
-    return false;
-}
-
-bool TMqttClient::IsConnected() const
-{
-    return false;
 }
 } // namespace KTopst
 

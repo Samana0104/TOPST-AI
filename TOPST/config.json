@@ -3,5 +3,6 @@
   "port": 1883,
   "frame_topic": "topst/+/frame",
   "result_topic": "topst/{board}/result",
-  "mode_topic": "topst/inference/mode"
+  "mode_topic": "topst/inference/mode",
+  "models": ["ai-g", "ai-g-fire"]
 }

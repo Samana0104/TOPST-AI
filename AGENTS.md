@@ -54,10 +54,10 @@ PC 에서 잘 돌아도 보드에서 깨지는 경우가 많다. 아래 표가 �
 | `Window/run.bat` | 학습 PC 진입점: `setup` / `train` / `export` / `convert`(NPU 변환) / `deploy`(AI-G 로 전송) / `release`(export+convert+deploy) / `deploy-model`(모델만 전송) (더블클릭 시 메뉴). 보드 IP·계정 설정 포함 | 자유 |
 | `Window/train.py`, `Window/export.py`, `Window/convert.py` | YOLO 학습, `best.pt` → `export/model.onnx` → `export/npu/` | 자유 |
 | `Window/datasets/`, `runs/`, `export/`, `.venv/`, `toolkit/` | 데이터셋, 학습 결과, 보드로 보낼 모델, 가상환경, NPU 툴킷 | 커밋하지 않는다 |
-| `TOPST/*.json` | 보드별 설정 (전처리 값, 모델 경로, 백엔드, 라벨). 파일 이름이 `--board` 이름. `config.json` 만 MQTT 설정 | 자유 |
-| `TOPST/` C++ | AI-G MQTT 상주 추론 (`topst --board <name> [--root <dir>]` 만 받는다. `main.cpp`, `CMakeLists.txt`, 모듈마다 `inc/` + `src/`: `config/ mqtt/ npu/ process/`) | 자유 |
+| `TOPST/*.json` | 모델별 설정 (board·mode, 전처리 값, 모델 경로, 라벨). `config.json` 은 MQTT 설정과 실행할 모델 목록(`models`) | 자유 |
+| `TOPST/` C++ | AI-G MQTT 상주 추론 (`topst [--root <dir>]`, 한 프로세스가 `models` 의 모델을 모두 돌린다. `main.cpp`, `CMakeLists.txt`, 모듈마다 `inc/` + `src/`: `config/ model/ mqtt/ npu/ process/`) | 자유 |
 | `TOPST/Makefile` | D3-G 용: `deps` / `build`(빌드 확인용, MQTT·NPU 없음) / `build-aig`(AI-G 용 빌드) | 자유 |
-| `TOPST/run.sh` | AI-G 용 실행 (`./run.sh <board>`, 인자 없으면 설정 선택, `-h` 는 사용법). 구독 토픽은 `config.json`. 두 모델을 각 프로세스로 실행한다 | 자유 |
+| `TOPST/run.sh` | AI-G 용 실행 (`./run.sh`, `-h` 는 사용법). 모델 목록·토픽은 `config.json` | 자유 |
 | `TOPST/bin/`, `dist-aig/`, `build-aig/` | AI-G 실행 파일, D3-G 의 AI-G 빌드 산출물 | 커밋하지 않는다 |
 | `TOPST/models/`, `build/`, `third_party/` | 받은 모델, 빌드 산출물, mosquitto·OpenCV 헤더 등 외부 소스 | 커밋하지 않는다 |
 | `Client/` | 카메라: USB 웹캠 → JPEG → MQTT publish (`main.py`, 설정 `config.json`, 라즈베리는 `make run`, 윈도우 PC 는 `run.bat` + 미리보기 창) | 자유 |
@@ -151,7 +151,7 @@ C++20 기능(`concept` / `requires`, `std::jthread`, `std::span`, `<ranges>`, `[
 
 ## 검증 및 보고
 - `TOPST/` C++: PC 에서는 빌드할 수 없다. push 후 D3-G 에서 `git pull` → `make build` 로 확인한다. 새 경고를 남기지 않는다.
-- 전처리·NPU 코드를 바꾸면 `make build-aig` 후 AI-G 에서 `./run.sh <board>` 로 D3-G 웹의 박스가 그대로인지 확인한다.
+- 전처리·NPU 코드를 바꾸면 `make build-aig` 후 AI-G 에서 `./run.sh` 로 D3-G 웹의 박스가 그대로인지 확인한다.
 - `Window/run.bat`: 보드 전송은 `set DRYRUN=1` 로 먼저 명령만 확인한다. 이 PC 는 현재 폴더 실행이 막혀 있어 `.\run.bat` 이나 전체 경로로 실행한다.
 - `D3G/`: 서버 API 는 `TestClient` 나 `curl` 로 `/health`, `/frame.jpg`, `/results/latest` 를 확인한다.
   브로커 없이도 서버는 떠야 한다 (`/health` 의 `mqtt_connected` 로 연결 상태 확인).

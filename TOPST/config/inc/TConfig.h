@@ -6,10 +6,11 @@
 
 namespace KTopst
 {
-// <root>/<board>.json (json 키는 snake_case 그대로)
+// <root>/<name>.json: 모델 하나의 설정 (json 키는 snake_case 그대로). name 은 config.json 의 models
 struct TConfig
 {
-    std::string board;
+    std::string board; // 결과 토픽 {board} 와 결과 JSON 의 board
+    std::string mode;  // D3-G 토글에서 이 모델을 켜는 이름 ("construction", "fire"). 토글이 "both" 면 모두 켠다
     std::string backend; // "npu"
     std::filesystem::path model;
 
@@ -42,8 +43,9 @@ class TConfigManager final
 public:
     [[nodiscard]] static TConfigManager& Instance();
 
-    void Load(const std::filesystem::path& root, const std::string& board);
-    [[nodiscard]] const TConfig& Board() const;
+    // <root>/config.json 과 그 models 에 적힌 <root>/<name>.json 을 읽는다
+    void Load(const std::filesystem::path& root);
+    [[nodiscard]] const std::vector<TConfig>& Models() const;
     [[nodiscard]] const TMqttConfig& Mqtt() const;
 
     TConfigManager(const TConfigManager&) = delete;
@@ -53,7 +55,7 @@ private:
     TConfigManager() = default;
     void RequireLoaded() const;
 
-    TConfig boardConfig;
+    std::vector<TConfig> modelConfigs;
     TMqttConfig mqttConfig;
     bool loaded = false;
 };
