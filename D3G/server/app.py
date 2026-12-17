@@ -6,6 +6,7 @@
 """
 import asyncio
 import json
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingRes
 
 from .config import ConfigManager
 from .event_store import EventStore
-from .mqtt_receiver import INFERENCE_MODE_TOPIC, MqttReceiver
+from .mqtt_receiver import INFERENCE_MODE_TOPIC, MAX_CAMERAS, MqttReceiver
 
 # 카메라·라벨은 설정하지 않는다: 영상 토픽이 들어오면 카메라가 추가되고, 라벨은 AI-G 결과에 실려 온다
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.json"
@@ -122,6 +123,29 @@ def frame(camera: str) -> Response:
     if jpg is None:
         raise HTTPException(404, "아직 받은 프레임이 없음 (카메라/MQTT 확인)")
     return Response(jpg, media_type="image/jpeg")
+
+
+@app.post("/frames")
+def frames(sequences: list[tuple[str, int]]) -> Response:
+    """요청한 순서의 인덱스를 필드명으로, 새 프레임 순번을 파일명으로 보낸다."""
+    if len(sequences) > MAX_CAMERAS:
+        raise HTTPException(400, "카메라 수 초과")
+    boundary = secrets.token_hex(16)
+    parts = []
+    for index, (camera, last) in enumerate(sequences):
+        seq, jpg = receiver.latest(camera)
+        if jpg is None or seq == last:
+            continue
+        header = (
+            f'--{boundary}\r\n'
+            f'Content-Disposition: form-data; name="{index}"; filename="{seq}"\r\n'
+            'Content-Type: image/jpeg\r\n\r\n'
+        )
+        parts.extend((header.encode(), jpg, b"\r\n"))
+    if not parts:
+        return Response(status_code=204)
+    parts.append(f"--{boundary}--\r\n".encode())
+    return Response(b"".join(parts), media_type=f"multipart/form-data; boundary={boundary}")
 
 
 async def mjpeg(camera: str) -> AsyncIterator[bytes]:

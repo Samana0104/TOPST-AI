@@ -188,6 +188,7 @@ dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
 </section>
 <script>
 const POLL_MS = 250;
+const FRAME_INTERVAL_MS = 100;
 const EVENT_PAGE_SIZE = 20;
 const labels = new Map(Object.entries({
   helmet: "안전모",
@@ -287,7 +288,7 @@ function addPanel(name) {
     placeholder: select(".placeholder"), summary: select(".summary"),
     lastAlert: select(".last-alert"), state: null, visibleResult: null,
     workerToggle: select('[data-mode="worker"]'), fireToggle: select('[data-mode="fire"]'),
-    connected: false, modePending: false, modeNotice: "",
+    connected: false, modePending: false, modeNotice: "", frameSeq: 0,
     inferenceModeStatus: select(".inference-mode-status"),
     metrics: new Map(Array.from(section.querySelectorAll("[data-metric]"), (item) => [item.dataset.metric, item])),
   };
@@ -301,11 +302,7 @@ function addPanel(name) {
   panel.image.onload = () => draw(panel);
   panel.image.onerror = () => {
     if (!panel.image.hasAttribute("src")) return;
-    panel.image.removeAttribute("src");
-    panel.image.hidden = true;
-    panel.placeholder.hidden = false;
-    panel.placeholder.textContent = "영상 스트림 재연결 중";
-    draw(panel);
+    clearFrame(panel, "영상 스트림 재연결 중");
   };
   panels.set(name, panel);
   cameraList.append(fragment);
@@ -313,10 +310,22 @@ function addPanel(name) {
   panel.observer.observe(select(".stage"));
 }
 
+function clearFrame(panel, message) {
+  if (panel.image.hasAttribute("src")) {
+    URL.revokeObjectURL(panel.image.src);
+    panel.image.removeAttribute("src");
+  }
+  panel.frameSeq = 0;
+  panel.image.hidden = true;
+  panel.placeholder.hidden = false;
+  panel.placeholder.textContent = message;
+  draw(panel);
+}
+
 function removePanel(name) {
   const panel = panels.get(name);
   panel.observer.disconnect();
-  panel.image.removeAttribute("src");   // 스트림 연결을 끊는다
+  clearFrame(panel, "");
   panel.section.remove();
   panels.delete(name);
 }
@@ -418,14 +427,7 @@ function updatePanel(name, state, mqttConnected) {
     showState(panel.badge, warnings.length ? "위험 감지" : "감시 중", warnings.length ? "warning" : "live");
   }
 
-  panel.image.hidden = !frameLive;
-  panel.placeholder.hidden = frameLive;
-  if (frameLive && !panel.image.hasAttribute("src")) {
-    panel.image.src = "/stream?camera=" + encodeURIComponent(name);
-  } else if (!frameLive) {
-    panel.image.removeAttribute("src");
-    panel.placeholder.textContent = panel.badge.textContent;
-  }
+  if (!frameLive) clearFrame(panel, panel.badge.textContent);
 
   const resultAges = [];
   if (workerResult && state?.result_age_s != null) resultAges.push(state.result_age_s);
@@ -607,6 +609,43 @@ olderEventsButton.addEventListener("click", () => {
   }
 });
 
+// 카메라마다 장기 연결을 열면 브라우저의 HTTP 연결 한도에 걸려 상태 조회가 멈춘다.
+async function pollFrames() {
+  const started = performance.now();
+  const live = [...panels].filter(([, panel]) => panel.connected && panel.state?.frame_live);
+  const request = new AbortController();
+  const timeout = setTimeout(() => request.abort(), 3000);
+  try {
+    if (!live.length) return;
+    const response = await fetch("/frames", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(live.map(([name, panel]) => [name, panel.frameSeq])),
+      signal: request.signal,
+    });
+    if (response.status === 204) return;
+    if (!response.ok) throw new Error("영상 조회 실패");
+    for (const [index, file] of await response.formData()) {
+      const [name, panel] = live[index];
+      if (panels.get(name) !== panel || !panel.connected || !panel.state?.frame_live) continue;
+      if (panel.image.hasAttribute("src")) URL.revokeObjectURL(panel.image.src);
+      panel.frameSeq = Number(file.name);
+      panel.image.hidden = false;
+      panel.placeholder.hidden = true;
+      panel.image.src = URL.createObjectURL(file);
+    }
+  } catch {
+    for (const [name, panel] of live) {
+      if (panels.get(name) === panel && panel.connected && panel.state?.frame_live) {
+        clearFrame(panel, "영상 스트림 재연결 중");
+      }
+    }
+  } finally {
+    clearTimeout(timeout);
+    setTimeout(pollFrames, Math.max(0, FRAME_INTERVAL_MS - (performance.now() - started)));
+  }
+}
+
 async function poll() {
   const request = new AbortController();
   const timeout = setTimeout(() => request.abort(), 3000);
@@ -623,6 +662,7 @@ async function poll() {
 }
 
 poll();
+pollFrames();
 loadEvents();
 setInterval(() => {
   if (eventOffset === 0) loadEvents();
