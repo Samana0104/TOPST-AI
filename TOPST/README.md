@@ -1,6 +1,12 @@
 # TOPST 추론 (AI-G NPU, 빌드는 D3-G)
 
+<<<<<<< Updated upstream
 | 모델 | name (결과 토픽) | mode (토글) |
+=======
+[Python 학습 모델을 C++와 NPU로 배포하는 과정과 다음 프로젝트 검증표](PORTING.md)
+
+| 보드 | 백엔드 | 설정 |
+>>>>>>> Stashed changes
 |---|---|---|
 | 작업자 | `ai-g` | `construction` |
 | 화재 | `ai-g-fire` | `fire` |
