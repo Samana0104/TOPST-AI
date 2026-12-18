@@ -1,5 +1,7 @@
 # TOPST-AI
 
+[엣지 NPU 기반 실시간 안전·화재 관제 시스템 시연 영상 (YouTube)](https://www.youtube.com/watch?v=5sJB27_Z7Wk)
+
 ## 카메라 관제 웹
 
 D3-G에서 `make -C D3G run`을 실행하고 `http://10.10.16.136:8000/`을 연다.
