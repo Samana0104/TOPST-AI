@@ -1,23 +1,35 @@
 import argparse
 import json
+import sys
 import time
+from pathlib import Path
 from queue import Empty, Queue
 
 import paho.mqtt.client as mqtt
 from gpiozero import Buzzer
+
+# buzzer/buzzer.py를 직접 실행해도 카메라와 같은 설정 모듈을 사용한다.
+CLIENT_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(CLIENT_DIR))
+from config import ConfigManager
 
 ALERT_TIMEOUT_S = 2.0
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--broker", default="10.10.16.136")
-    parser.add_argument("--port", type=int, default=1883)
-    parser.add_argument("--frame-topic", action="append", required=True)
+    try:
+        config = ConfigManager(CLIENT_DIR / "config.json").mqtt
+    except RuntimeError as err:
+        parser.error(str(err))
+    parser.add_argument("--broker", default=config.broker)
+    parser.add_argument("--port", type=int, default=config.port)
+    parser.add_argument("--frame-topic", action="append", help="설정 대신 구독할 영상 토픽 (여러 번 지정 가능)")
     parser.add_argument("--gpio", type=int, default=17)
     args = parser.parse_args()
 
-    subscriptions = [(f"{topic}/alert", 1) for topic in args.frame_topic]
+    topics = args.frame_topic or [config.topic]
+    subscriptions = [(f"{topic}/alert", 1) for topic in topics]
     last_seen: dict[str, float] = {}
     events: Queue[tuple[str, str, float]] = Queue()
     expires_at: dict[str, float] = {}
