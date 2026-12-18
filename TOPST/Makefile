@@ -45,7 +45,7 @@ AIG_CV_URL     := https://github.com/opencv/opencv/archive/refs/tags/$(AIG_CV_VE
 
 $(AIG_CV_SRC):
 	mkdir -p third_party
-	curl -fL $(AIG_CV_URL) | tar -xz -C third_party $(foreach m,core imgproc imgcodecs,opencv-$(AIG_CV_VERSION)/modules/$(m)/include)
+	curl -fL $(AIG_CV_URL) | tar -xz -C third_party $(foreach m,core imgproc imgcodecs videoio,opencv-$(AIG_CV_VERSION)/modules/$(m)/include)
 
 # NPU 헤더 (Telechips 공식 libtc-ndnpu). 커밋을 고정해 AI-G 의 libtcndnpu.so.1 과 맞춘다
 NPU_REV := 7440fceca893fe2a75c4c6e2e4718f524a117706

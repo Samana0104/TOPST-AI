@@ -8,7 +8,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # ---- OpenCV ----
-find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs videoio)
 
 # ---- nlohmann/json (헤더 하나, 결과 JSON 작성) ----
 set(NLOHMANN_JSON_INCLUDE_DIR "" CACHE PATH "nlohmann/json.hpp 가 든 폴더 (TOPST/Makefile 이 third_party 로 받는다)")
@@ -25,11 +25,12 @@ if(AIG_LIB_DIR)
   set(OpenCV_LIBS
     ${AIG_LIB_DIR}/libopencv_core.so.405
     ${AIG_LIB_DIR}/libopencv_imgproc.so.405
-    ${AIG_LIB_DIR}/libopencv_imgcodecs.so.405)
+    ${AIG_LIB_DIR}/libopencv_imgcodecs.so.405
+    ${AIG_LIB_DIR}/libopencv_videoio.so.405)
 endif()
 
 # 모듈 폴더마다 inc/(헤더) + src/(구현)
-set(TOPST_MODULES config process npu model mqtt)
+set(TOPST_MODULES config process npu model mqtt benchmark)
 
 set(TOPST_SOURCES main.cpp)
 set(TOPST_INCLUDES)
@@ -55,7 +56,8 @@ if(AIG_LIB_DIR)
   target_include_directories(topst BEFORE PRIVATE
     ${AIG_OPENCV_SRC}/modules/core/include
     ${AIG_OPENCV_SRC}/modules/imgproc/include
-    ${AIG_OPENCV_SRC}/modules/imgcodecs/include)
+    ${AIG_OPENCV_SRC}/modules/imgcodecs/include
+    ${AIG_OPENCV_SRC}/modules/videoio/include)
 endif()
 
 # 구버전 GCC(<9)는 std::filesystem 별도 링크 필요
