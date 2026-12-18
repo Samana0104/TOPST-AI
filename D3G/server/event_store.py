@@ -8,10 +8,10 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-ALERT_LABELS = frozenset({"fire", "smoke", "no-helmet", "no-vest"})
-POSITION_TOLERANCE_PX = 10.0
-SIMILAR_INTERVAL_S = 10.0
-DISTINCT_INTERVAL_S = 1.0
+ALERT_LABELS = frozenset({"fire", "smoke", "no-helmet"})
+POSITION_TOLERANCE_PX = 20.0
+SIMILAR_INTERVAL_S = 5.0
+DISTINCT_INTERVAL_S = 5.0
 
 
 @dataclass

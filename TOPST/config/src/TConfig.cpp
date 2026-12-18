@@ -1,5 +1,6 @@
 #include "TConfig.h"
 
+#include <cmath>
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
@@ -36,6 +37,7 @@ TConfig LoadModelConfig(const nlohmann::json& j, const std::filesystem::path& ro
         c.name = j.at("name").get<std::string>();
         c.mode = j.at("mode").get<std::string>();
         c.model = root / j.at("model").get<std::string>();
+        c.confidenceThreshold = j.value("confidence_threshold", c.confidenceThreshold);
         c.labels = j.at("labels").get<std::vector<std::string>>();
         c.alertLabels = j.value("alert_labels", c.alertLabels);
     }
@@ -47,6 +49,10 @@ TConfig LoadModelConfig(const nlohmann::json& j, const std::filesystem::path& ro
     if (c.mode.empty() || c.mode == "both" || c.mode == "off")
     {
         throw std::runtime_error("config 오류 (" + where + "): mode 는 both·off 가 아닌 이름이어야 함");
+    }
+    if (!std::isfinite(c.confidenceThreshold) || c.confidenceThreshold < 0.0 || c.confidenceThreshold > 1.0)
+    {
+        throw std::runtime_error("config 오류 (" + where + "): confidence_threshold 는 0~1 이어야 함");
     }
     return c;
 }

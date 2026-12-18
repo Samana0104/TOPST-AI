@@ -9,6 +9,7 @@
       "name": "ai-g",
       "mode": "construction",
       "model": "models/npu_construction",
+      "confidence_threshold": 0.5,
       "labels": ["helmet", "no-helmet", "no-vest", "person", "vest"],
       "alert_labels": ["no-helmet", "no-vest"]
     },
@@ -16,6 +17,7 @@
       "name": "ai-g-fire",
       "mode": "fire",
       "model": "models/npu_fire",
+      "confidence_threshold": 0.7,
       "labels": ["fire", "smoke"],
       "alert_labels": ["fire", "smoke"]
     }

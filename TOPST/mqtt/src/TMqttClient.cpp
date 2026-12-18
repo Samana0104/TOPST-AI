@@ -44,13 +44,17 @@ double ElapsedMs(const std::chrono::steady_clock::time_point start)
     return elapsed.count();
 }
 
-nlohmann::json BuildDetections(const TTensor& det)
+nlohmann::json BuildDetections(const TTensor& det, const double confidenceThreshold)
 {
     nlohmann::json detections = nlohmann::json::array();
     const size_t count = det.data.size() / DETECTION_FIELDS;
     for (size_t i = 0; i < count; ++i)
     {
         const float* d = &det.data[i * DETECTION_FIELDS];
+        if (d[4] < confidenceThreshold)
+        {
+            continue;
+        }
         detections.push_back({{"cls", static_cast<int>(d[5])}, {"score", d[4]}, {"box", {d[0], d[1], d[2], d[3]}}});
     }
     return detections;
@@ -61,7 +65,7 @@ nlohmann::json BuildDetections(const TTensor& det)
 std::string ResultJson(const TConfig& cfg, const std::string& frameTopic, const cv::Mat& img, const TTensor& det,
                        const double inferMs)
 {
-    const nlohmann::json detections = BuildDetections(det);
+    const nlohmann::json detections = BuildDetections(det, cfg.confidenceThreshold);
     const nlohmann::json result = {
         {"frame_topic", frameTopic},
         {"labels", cfg.labels},
