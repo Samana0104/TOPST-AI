@@ -11,6 +11,7 @@ struct TConfig
     std::string name;  // 결과 토픽의 {name} 자리에 들어간다 (D3-G 는 토픽으로 모델을 구분한다)
     std::string mode;  // D3-G 토글에서 이 모델을 켜는 이름 ("construction", "fire"). 토글이 "both" 면 모두 켠다
     std::filesystem::path model; // NPU 모델 폴더 (입력 크기는 모델에서 읽는다). NPU 클러스터마다 모두 올린다
+    double confidenceThreshold = 0.5; // config.json 에 값이 없을 때 쓰는 결과 발행 기준
 
     // MQTT 결과에 실어 보내 D3-G 화면이 클래스 이름과 경고를 표시한다 (D3-G 에는 라벨 설정이 없다)
     std::vector<std::string> labels;      // 클래스 번호 순서 (data.yaml 과 같음)
