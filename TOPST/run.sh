@@ -10,7 +10,7 @@ usage() {
   config.json 의 models (기본: ai-g 작업자 + ai-g-fire 화재) 를 한 프로세스로 실행한다
   브로커·구독·결과·모드 토픽도 config.json (기본 구독 topst/+/frame = 모든 카메라)
   모드 제어: D3-G 웹의 작업자/화재 토글
-  ./run.sh benchmark --video <파일> [--model <모델명> | --model-dir <폴더>] [--csv <출력.csv>]
+  ./run.sh benchmark --video <파일> [--model <모델명> | --model-dir <폴더>] [--csv <시간.csv>] [--predictions-csv <검출.csv>]
   NPU 입력·추론 경로를 영상 전체에 실행한다. 기본 모델은 config.json 의 첫 번째 모델.
 HELP
 }

@@ -24,7 +24,7 @@ void OnStopSignal(int /*sig*/)
 
 void PrintUsage()
 {
-    std::cerr << "usage: topst [--root <TOPST dir>] [--benchmark --video <file> [--model <name> | --model-dir <dir>] [--csv <file>]]\n";
+    std::cerr << "usage: topst [--root <TOPST dir>] [--benchmark --video <file> [--model <name> | --model-dir <dir>] [--csv <file>] [--predictions-csv <file>]]\n";
 }
 } // namespace
 
@@ -33,6 +33,7 @@ int main(int argc, char** argv)
     std::filesystem::path root = ".";
     std::filesystem::path videoPath;
     std::filesystem::path csvPath;
+    std::filesystem::path predictionsCsvPath;
     std::filesystem::path modelDirectory;
     std::string modelName;
     bool benchmarkMode = false;
@@ -63,6 +64,10 @@ int main(int argc, char** argv)
         {
             csvPath = argv[++i];
         }
+        else if (a == "--predictions-csv" && i + 1 < argc)
+        {
+            predictionsCsvPath = argv[++i];
+        }
         else
         {
             PrintUsage();
@@ -81,7 +86,7 @@ int main(int argc, char** argv)
                 return EXIT_USAGE;
             }
             KTopst::RunVideoBenchmark(KTopst::TConfigManager::Instance().Models(), modelName, root, modelDirectory,
-                                      videoPath, csvPath);
+                                      videoPath, csvPath, predictionsCsvPath);
             return 0;
         }
 

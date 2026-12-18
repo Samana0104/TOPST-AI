@@ -7,6 +7,8 @@
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <opencv2/videoio.hpp>
@@ -26,6 +28,7 @@ struct TFrameTiming
     double preprocessMs = 0.0;
     double npuMs = 0.0;
     double pipelineMs = 0.0;
+    std::vector<float> detections;
 };
 
 double ElapsedMs(const std::chrono::steady_clock::time_point start,
@@ -79,6 +82,7 @@ TFrameTiming ProcessFrame(TNpu& npu, const cv::Mat& frame)
         detection[3] = std::clamp(static_cast<float>((detection[3] - letterbox.top) / letterbox.ratio), 0.0f, frameHeight);
     }
 
+    timing.detections = std::move(detections.data);
     timing.pipelineMs = ElapsedMs(pipelineStart, std::chrono::steady_clock::now());
     return timing;
 }
@@ -107,7 +111,8 @@ const TConfig& SelectModel(const std::vector<TConfig>& models, const std::string
 
 void RunVideoBenchmark(const std::vector<TConfig>& models, const std::string& modelName,
                        const std::filesystem::path& root, const std::filesystem::path& modelDirectory,
-                       const std::filesystem::path& videoPath, const std::filesystem::path& csvPath)
+                       const std::filesystem::path& videoPath, const std::filesystem::path& csvPath,
+                       const std::filesystem::path& predictionsCsvPath)
 {
     TConfig model = SelectModel(models, modelName);
     if (!modelDirectory.empty())
@@ -131,6 +136,17 @@ void RunVideoBenchmark(const std::vector<TConfig>& models, const std::string& mo
         }
         csv << "frame_index,decode_ms,preprocess_ms,npu_ms,pipeline_ms\n";
         csv << std::fixed << std::setprecision(3);
+    }
+    std::ofstream predictionsCsv;
+    if (!predictionsCsvPath.empty())
+    {
+        predictionsCsv.open(predictionsCsvPath);
+        if (!predictionsCsv)
+        {
+            throw std::runtime_error("예측 CSV 파일을 만들 수 없습니다: " + predictionsCsvPath.string());
+        }
+        predictionsCsv << "frame_index,cls,label,score,x1,y1,x2,y2\n";
+        predictionsCsv << std::fixed << std::setprecision(5);
     }
 
     TNpu npu(model, NPU_CLUSTER);
@@ -177,6 +193,24 @@ void RunVideoBenchmark(const std::vector<TConfig>& models, const std::string& mo
             csv << frameIndex << ',' << decodeMs << ',' << timing.preprocessMs << ',' << timing.npuMs << ','
                 << timing.pipelineMs << '\n';
         }
+        if (predictionsCsv)
+        {
+            const std::size_t detectionCount = timing.detections.size() / DETECTION_FIELDS;
+            if (detectionCount == 0)
+            {
+                predictionsCsv << frameIndex << ",,,,,,,\n";
+            }
+            for (std::size_t index = 0; index < detectionCount; ++index)
+            {
+                const float* detection = &timing.detections[index * DETECTION_FIELDS];
+                const int cls = static_cast<int>(detection[5]);
+                const std::string label = cls >= 0 && static_cast<std::size_t>(cls) < model.labels.size()
+                                              ? model.labels[static_cast<std::size_t>(cls)]
+                                              : "unknown";
+                predictionsCsv << frameIndex << ',' << cls << ',' << label << ',' << detection[4] << ','
+                               << detection[0] << ',' << detection[1] << ',' << detection[2] << ',' << detection[3] << '\n';
+            }
+        }
     }
     const double wallSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - wallStart).count();
     if (pipelineTimes.empty())
@@ -202,6 +236,10 @@ void RunVideoBenchmark(const std::vector<TConfig>& models, const std::string& mo
     if (!csvPath.empty())
     {
         std::cout << "csv: " << csvPath.string() << "\n";
+    }
+    if (!predictionsCsvPath.empty())
+    {
+        std::cout << "predictions_csv: " << predictionsCsvPath.string() << "\n";
     }
 }
 } // namespace KTopst
