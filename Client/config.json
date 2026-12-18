@@ -16,7 +16,7 @@
         "reopen_s": 1.0
     },
     "stream": {
-        "fps": 10.0,
+        "fps": 30.0,
         "quality": 80,
         "report_interval_s": 5.0
     }
